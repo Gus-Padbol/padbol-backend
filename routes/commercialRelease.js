@@ -1,5 +1,6 @@
 import { pickPublicSedeWithPaymentStatus, redactSedePaymentValues } from '../utils/sedePublicSelect.js';
 import { buildSedeReleaseInsert } from '../lib/sedeReleaseContract.js';
+import { syncLegacyCourtCount } from '../lib/courtCountContract.js';
 import { resolveStoredRoleForVerifiedUser } from '../lib/roleIdentity.js';
 import { DateTime } from 'luxon';
 import { sendMakeEvent } from '../make/sendMakeEvent.js';
@@ -448,7 +449,8 @@ app.post('/api/sedes/:id/deportes', async (req, res) => {
     if (delErr) throw delErr;
     const { data: ins, error: insErr } = await supabase.from('canchas_por_deporte').insert(rows).select('*');
     if (insErr) throw insErr;
-    res.status(201).json({ deportes: ins || [] });
+    const cantidad_canchas = await syncLegacyCourtCount(supabase, sedeId, ins || rows);
+    res.status(201).json({ deportes: ins || [], cantidad_canchas });
   } catch (err) {
     const st = err.status || 500;
     if (st >= 400 && st < 500) return res.status(st).json({ error: err.message || String(err) });
@@ -1064,6 +1066,7 @@ async function insertDeportesSedeSinAuth(sedeId, deportesArr) {
   if (delErr) throw delErr;
   const { data: ins, error: insErr } = await supabase.from('canchas_por_deporte').insert(rows).select('*');
   if (insErr) throw insErr;
+  await syncLegacyCourtCount(supabase, sedeId, ins || rows);
   return ins || [];
 }
 
