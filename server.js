@@ -438,6 +438,39 @@ const SUPABASE_ADMIN_CLIENT_OPTS = {
   },
 };
 
+function isServiceRoleKey(key) {
+  const value = String(key || '');
+  if (!value) return true;
+  if (value.startsWith('sb_secret_')) return true;
+  if (!value.startsWith('eyJ')) return false;
+  try {
+    const payload = JSON.parse(Buffer.from(value.split('.')[1], 'base64url').toString('utf8'));
+    return payload?.role === 'service_role';
+  } catch {
+    return true;
+  }
+}
+
+if (SUPABASE_KEY && isServiceRoleKey(SUPABASE_KEY)) {
+  throw new Error('SUPABASE_KEY must be anon/publishable, not service_role/secret');
+}
+
+function createUserScopedSupabaseClient(req) {
+  const authorization = req?.headers?.authorization;
+  if (!SUPABASE_URL || !SUPABASE_KEY || isServiceRoleKey(SUPABASE_KEY) || !authorization?.startsWith('Bearer ')) return null;
+  return createClient(SUPABASE_URL, SUPABASE_KEY, {
+    ...SUPABASE_CLIENT_GLOBAL_OPTS,
+    global: {
+      ...(SUPABASE_CLIENT_GLOBAL_OPTS.global || {}),
+      headers: {
+        ...((SUPABASE_CLIENT_GLOBAL_OPTS.global || {}).headers || {}),
+        Authorization: authorization,
+      },
+    },
+    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+  });
+}
+
 function createSupabaseClientSafe(url, key, options, label) {
   if (!url || !key) {
     console.error(`❌ ${label} createClient skip: SUPABASE_URL o key faltante`);
@@ -1172,7 +1205,7 @@ async function qaCatalogAudience(req) {
 }
 
 mountNationsPracticeRoutes(app,{pool:pgPool,io,enabled:process.env.NATIONS_PRACTICE_ENABLED==='true'});
-mountNationsOperatorRoutes(app,{pool:pgPool,db:supabaseAdmin,getAuthenticatedUser,getRole:user=>resolveAuthRoleForUser(user,LEGACY_TORNEO_ADMIN_DEPS)});
+mountNationsOperatorRoutes(app,{pool:pgPool,db:supabaseAdmin,userDbFor:createUserScopedSupabaseClient,getAuthenticatedUser,getRole:user=>resolveAuthRoleForUser(user,LEGACY_TORNEO_ADMIN_DEPS)});
 app.use('/api/torneos/:torneoId', createTournamentReadVisibility({db:supabaseAdmin,getAudience:qaCatalogAudience,onError:sendHttpError}));
 
 // GET sedes
