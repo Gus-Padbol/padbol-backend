@@ -1,3 +1,4 @@
+import { mountManualHighlightsRoutes } from './routes/manualHighlights.js';
 import { createCrmWelcomeStatusReader } from './lib/crmWelcomeStatus.js';
 import {registerNationsMarkerDurableRoutes} from './lib/torneos/nationsMarkerDurableRuntime.js';
 import {recoverOneGamesFinalization,startGamesFinalizationRecovery} from './lib/torneos/nationsGamesFinalizationRecovery.js';
@@ -2106,6 +2107,8 @@ async function clasesAssertReservaSinSolape({ sede, fecha, hora, cancha, duracio
   });
   if (conflict) throw Object.assign(new Error('Este horario se solapa con otra reserva'), { status: 409 });
 }
+
+mountManualHighlightsRoutes(app, { supabaseAdmin, getAuthenticatedUser, assertUsuarioPuedeAdministrarSede: clasesAssertUsuarioPuedeAdministrarSede, enabled: process.env.MANUAL_HIGHLIGHTS_ENABLED === 'true' });
 
 registerModuloClasesRoutes(app, {
   supabase: supabaseAdmin,
