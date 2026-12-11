@@ -45,8 +45,12 @@ begin
   -- Existing cancellation/refund/payment status changes remain possible after
   -- revocation. Reopening a canceled reservation is a new access decision.
   if tg_op = 'UPDATE' then
-    if row(new.sede_id,new.sede,new.fecha,new.hora,new.cancha,new.duracion_minutos)
-       is not distinct from row(old.sede_id,old.sede,old.fecha,old.hora,old.cancha,old.duracion_minutos)
+    -- Actual occupancy also consumes these aliases. JSONB field access keeps
+    -- old reservation schemas without optional aliases compatible.
+    if row(new.sede_id,new.sede,new.fecha,new.hora,new.cancha,new.duracion_minutos,
+           to_jsonb(new)->'hora_inicio',to_jsonb(new)->'hora_fin',to_jsonb(new)->'cancha_id')
+       is not distinct from row(old.sede_id,old.sede,old.fecha,old.hora,old.cancha,old.duracion_minutos,
+           to_jsonb(old)->'hora_inicio',to_jsonb(old)->'hora_fin',to_jsonb(old)->'cancha_id')
        and not (lower(coalesce(old.estado,'')) in ('cancelada','cancelado','cancelled','canceled','reembolsada','reembolsado')
          and lower(coalesce(new.estado,'')) not in ('cancelada','cancelado','cancelled','canceled','reembolsada','reembolsado')) then
       return new;
