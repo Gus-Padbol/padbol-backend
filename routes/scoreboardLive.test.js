@@ -64,6 +64,61 @@ test('057 negotiation/readyId intact and old pair signals do not reach new recei
  await f.call('start',{role:'screen',client:D,generation:2});assert.equal((await f.call('poll',{role:'screen',client:D,generation:2,method:'GET'})).data.messages.length,0);
  assert.equal((await f.call('signal',{body:{type:'offer',sdp:'x'.repeat(17000)}})).status,400);
 }));
+// V3 compatibility only: these SDP strings are synthetic opaque transport
+// fixtures. No browser codecs, captureStream, camera, microphone or physical
+// receiver is exercised by these Express HTTP tests.
+const syntheticVideoSdp=(audio=false)=>[
+ 'v=0','o=- 1 1 IN IP4 127.0.0.1','s=SYNTHETIC-NO-PHYSICAL-MEDIA','t=0 0',
+ 'a=group:BUNDLE video'+(audio?' audio':''),
+ 'm=video 9 UDP/TLS/RTP/SAVPF 96','c=IN IP4 0.0.0.0','a=mid:video',
+ 'a=rtpmap:96 VP8/90000','a=sendrecv',
+ ...(audio?['m=audio 9 UDP/TLS/RTP/SAVPF 111','c=IN IP4 0.0.0.0','a=mid:audio','a=rtpmap:111 opus/48000/2','a=sendrecv']:[]),
+ 'a=x-test:opaque-synthetic-only','',
+].join('\r\n');
+for(const audio of [false,true])test(`V3 synthetic video${audio?'+audio':'-only'} offer/answer/ICE roundtrip preserves opaque payload and pair IDs`,()=>withFixture(async f=>{
+ await f.call('start');await f.call('start',{role:'screen',client:D});
+ const negotiation='camera:1:1',readyId='screen:1';
+ const ready={type:'ready',readyId};assert.equal((await f.call('signal',{role:'screen',client:D,body:ready})).status,200);
+ const offer={type:'offer',sdp:syntheticVideoSdp(audio),negotiation,readyId};
+ assert.equal((await f.call('signal',{body:offer})).status,200);
+ const messages=(await f.call('poll',{role:'screen',client:D,method:'GET'})).data.messages;
+ assert.equal(messages.length,1);const {id,at,stopVersion,...received}=messages[0];assert.deepEqual(received,offer);assert.equal(stopVersion,0);assert.ok(id>0);assert.equal(at,1000);
+ const answer={type:'answer',sdp:syntheticVideoSdp(audio).replace('a=sendrecv','a=recvonly'),negotiation,readyId};
+ assert.equal((await f.call('signal',{role:'screen',client:D,body:answer})).status,200);
+ const returned=(await f.call('poll',{method:'GET'})).data.messages;
+ assert.deepEqual(returned.map(({id,at,stopVersion,...payload})=>payload),[ready,answer]);
+ const ice={type:'ice',candidate:{candidate:'candidate:1 1 UDP 123 192.0.2.1 12345 typ host',sdpMid:'video',sdpMLineIndex:0},negotiation,readyId};
+ assert.equal((await f.call('signal',{body:ice})).status,200);
+ const polled=(await f.call('poll',{role:'screen',client:D,method:'GET',extraHeaders:{}})).data.messages;
+ assert.deepEqual(polled.at(-1).candidate,ice.candidate);assert.equal(polled.at(-1).negotiation,negotiation);assert.equal(polled.at(-1).readyId,readyId);
+}));
+test('V3 signal exact UTF8 SDP and JSON envelope byte caps remain unchanged',()=>withFixture(async f=>{
+ await f.call('start');await f.call('start',{role:'screen',client:D});
+ const sdp=syntheticVideoSdp(true);const exactSdp=sdp+'x'.repeat(12000-Buffer.byteLength(sdp));assert.equal(Buffer.byteLength(exactSdp),12000);
+ assert.equal((await f.call('signal',{body:{type:'offer',sdp:exactSdp}})).status,200);
+ for(const tooLarge of [exactSdp+'x','é'.repeat(6001)]){const denied=await f.call('signal',{body:{type:'offer',sdp:tooLarge}});assert.equal(denied.status,400);assert.equal(denied.data.code,'LIVE_SIGNAL_INVALID');}
+ const exact={type:'ice',candidate:{candidate:''},negotiation:'camera:1:1',readyId:'screen:1'};exact.candidate.candidate='x'.repeat(16384-Buffer.byteLength(JSON.stringify(exact)));assert.equal(Buffer.byteLength(JSON.stringify(exact)),16384);
+ assert.equal((await f.call('signal',{body:exact})).status,200);
+ const oversized=structuredClone(exact);oversized.candidate.candidate+='x';assert.equal(Buffer.byteLength(JSON.stringify(oversized)),16385);
+ assert.equal((await f.call('signal',{body:oversized})).data.code,'LIVE_SIGNAL_INVALID');
+ const delivered=(await f.call('poll',{role:'screen',client:D,method:'GET'})).data.messages;assert.equal(delivered.length,2);assert.equal(delivered[0].sdp,exactSdp);assert.deepEqual(delivered[1].candidate,exact.candidate);
+}));
+test('V3 video signals do not cross matches/venue scope or accept identity spoofing/stale generations',()=>withFixture(async f=>{
+ await f.call('start');await f.call('start',{role:'screen',client:D});await f.call('start',{board:B,actor:'b'});await f.call('start',{board:B,actor:'b',role:'screen',client:E});
+ const body={type:'offer',sdp:syntheticVideoSdp(true),negotiation:'camera:1:1',readyId:'screen:1'};
+ assert.equal((await f.call('signal',{body})).status,200);
+ assert.equal((await f.call('signal',{body,actor:'missing'})).status,401);
+ assert.equal((await f.call('signal',{body,actor:'player'})).status,403);
+ assert.equal((await f.call('signal',{body,actor:'b'})).status,403);
+ assert.equal((await f.call('signal',{body,board:B})).status,403);
+ assert.equal((await f.call('signal',{body:{...body,scoreboardId:B,sede_id:8,role:'super_admin'}})).status,400);
+ assert.equal((await f.call('poll',{board:B,actor:'b',role:'screen',client:E,method:'GET'})).data.messages.length,0);
+ f.roles.set('a',{role:'jugador'});assert.equal((await f.call('signal',{body})).status,403);f.roles.set('a',{role:'admin_club',sede_id:7});
+ f.boards.set(A,{id:A,sede_id:8});assert.equal((await f.call('signal',{body})).status,403);f.boards.set(A,{id:A,sede_id:7});
+ assert.equal((await f.call('poll',{role:'screen',client:D,method:'GET'})).data.messages.length,1);
+ await f.call('start',{role:'screen',client:D,generation:2});assert.equal((await f.call('poll',{role:'screen',client:D,generation:2,method:'GET'})).data.messages.length,0);
+ assert.equal((await f.call('signal',{role:'screen',client:D,generation:1,body:{type:'answer',sdp:syntheticVideoSdp(),negotiation:'camera:1:1',readyId:'screen:1'}})).status,409);
+}));
 test('057 frame cap, expired lease/idle cleanup, current generation and bounded capacity',()=>withFixture(async f=>{
  await f.call('start');assert.equal((await f.call('frame',{binary:true,body:Buffer.alloc(300001)})).status,413);
  f.advance(12001);assert.equal((await f.call('frame',{binary:true,body:jpeg})).data.code,'LIVE_RUN_STALE');
