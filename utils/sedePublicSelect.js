@@ -2,6 +2,7 @@
 export const SEDE_PUBLIC_COLUMNS = [
   'id',
   'nombre',
+  'tipo_sede',
   'direccion',
   'ciudad',
   'provincia',
@@ -49,7 +50,9 @@ export const SEDE_PUBLIC_COLUMNS = [
 ];
 
 /** Columnas de sedes expuestas en GET /api/sedes, GET /api/sedes/:id y perfil (sin secretos). */
-export const SEDE_APP_SELECT = SEDE_PUBLIC_COLUMNS.join(', ');
+// Keep the unmigrated/disabled QA query byte-for-byte equivalent to its old
+// projection, while retaining a safe tipo_sede supplied by existing RPCs.
+export const SEDE_APP_SELECT = SEDE_PUBLIC_COLUMNS.filter(column => column !== 'tipo_sede').join(', ');
 
 export const SEDE_PERFIL_SELECT = SEDE_APP_SELECT;
 // Only the authorized server uses this projection. Always map before returning.

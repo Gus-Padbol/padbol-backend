@@ -1,4 +1,5 @@
 import { canReadQaCatalogRow, pickPlayerSedeSummary } from '../lib/qaCatalogVisibility.js';
+import { canEditSedeAlta, selectWithAltaLifecycle } from '../lib/jefe26SedeLifecycle.js';
 import { normalizeSedeAmenities } from '../utils/sedeAmenities.js';
 import { enrichSedesWithCourtCatalog } from '../lib/sedeCourtCatalog.js';
 import {
@@ -33,7 +34,7 @@ async function updateSedeById(supabaseAdmin, sedeId, patch) {
     .from('sedes')
     .update(patch)
     .eq('id', sedeId)
-    .select(SEDE_UPDATE_SELECT)
+    .select(selectWithAltaLifecycle(SEDE_UPDATE_SELECT))
     .limit(1);
 
   if (error) throw error;
@@ -148,7 +149,7 @@ export function mountSedesProfileRoutes(app, {
 
       const { data: sede, error } = await supabase
         .from('sedes')
-        .select(`${SEDE_PERFIL_SELECT},es_prueba`)
+        .select(selectWithAltaLifecycle(`${SEDE_PERFIL_SELECT},es_prueba`))
         .eq('id', sedeId)
         .maybeSingle();
 
@@ -278,6 +279,9 @@ export function mountSedesProfileRoutes(app, {
       if (!auth) return;
 
       const body = req.body ?? {};
+      if (auth.role.rol !== 'super_admin' && !await canEditSedeAlta({supabaseAdmin,sedeId})) {
+        return res.status(403).json({error:'La sede no está habilitada para esta operación'});
+      }
       const patch = {};
       const hop = (key) => Object.prototype.hasOwnProperty.call(body, key);
 

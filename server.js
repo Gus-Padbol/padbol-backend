@@ -88,6 +88,8 @@ import { createLeadNotificationService } from './lib/crmLeadNotifications.js';
 import { registerCrmLeadNotificationRoutes } from './lib/crmLeadNotificationRoutes.js';
 import { prepareTournamentUpdate, getTournamentCompletionEvidence } from './lib/torneos/tournamentCompletionService.js';
 import http from 'http';
+import { registerJefe26QaModules } from './lib/jefe26QaModules.js';
+import { selectWithAltaLifecycle } from './lib/jefe26SedeLifecycle.js';
 import ws from 'ws';
 import express from 'express';
 import cors from 'cors';
@@ -1210,7 +1212,7 @@ app.get('/api/sedes', async (req, res) => {
     console.log('📡 GET /api/sedes - Conectando a Supabase...');
     const { data, error } = await supabaseAdmin
       .from('sedes')
-      .select(`${SEDE_PAYMENT_STATUS_SELECT},es_prueba`);
+      .select(selectWithAltaLifecycle(`${SEDE_PAYMENT_STATUS_SELECT},es_prueba`));
 
     if (error) {
       console.error('❌ Error Supabase GET /api/sedes:', summarizeError(error));
@@ -1459,7 +1461,7 @@ app.get('/api/sedes/:id', async (req, res) => {
 
     const { data, error } = await supabaseAdmin
       .from('sedes')
-      .select(`${SEDE_PAYMENT_STATUS_SELECT},es_prueba`)
+      .select(selectWithAltaLifecycle(`${SEDE_PAYMENT_STATUS_SELECT},es_prueba`))
       .eq('id', sedeId)
       .maybeSingle();
 
@@ -5161,6 +5163,10 @@ checkinRouter.post('/verificar', async (req, res) => {
 });
 
 app.use('/api/checkin', checkinRouter);
+
+await registerJefe26QaModules({ app, pool: pgPool, supabaseAdmin, authUserFromBearer,
+  numberCourts: clasesCanchasConNumeroReserva,
+  serviceRoleConfigured: Boolean(SUPABASE_SERVICE_ROLE_KEY), runtime });
 
 app.use((_req, res) => {
   res.status(404).json({ ok: false, error: 'Ruta no encontrada' });
