@@ -1,0 +1,113 @@
+{
+  "es-AR": {
+    "puntos": [
+      "cero",
+      "quince",
+      "treinta",
+      "cuarenta"
+    ],
+    "numeros_0_a_10": [
+      "cero",
+      "uno",
+      "dos",
+      "tres",
+      "cuatro",
+      "cinco",
+      "seis",
+      "siete",
+      "ocho",
+      "nueve",
+      "diez"
+    ],
+    "ejemplo_tanteo": "quince, treinta",
+    "iguales_15": "quince iguales",
+    "iguales_40": "Iguales",
+    "ventaja": "Ventaja para Clara y Bruno",
+    "juego": "Juego para Clara y Bruno",
+    "set": "Set para Clara y Bruno",
+    "tie_break": "Tie-break",
+    "super_tie_break": "Super tie-break",
+    "final": "Partido finalizado. Ganadores: Clara y Bruno",
+    "inicio_de_game_tras_correccion": "Juegos: tres, dos",
+    "turno_15": "En quince minutos termina tu turno",
+    "turno_5": "En cinco minutos termina tu turno",
+    "turno_1": "Queda un minuto",
+    "fin_del_turno": "Terminó el turno. Tienen treinta segundos para retirarse",
+    "balon_prestado": "Recuerden devolver el balón",
+    "pronunciacion_para_el_motor": {
+      "Tie-break": "Tái breik",
+      "Super tie-break": "Súper tái breik"
+    }
+  },
+  "en": {
+    "puntos": [
+      "love",
+      "fifteen",
+      "thirty",
+      "forty"
+    ],
+    "numeros_0_a_10": [
+      "zero",
+      "one",
+      "two",
+      "three",
+      "four",
+      "five",
+      "six",
+      "seven",
+      "eight",
+      "nine",
+      "ten"
+    ],
+    "ejemplo_tanteo": "fifteen, thirty",
+    "iguales_15": "fifteen all",
+    "iguales_40": "Deuce",
+    "ventaja": "Advantage, Clara and Bruno",
+    "juego": "Game, Clara and Bruno",
+    "set": "Set to Clara and Bruno",
+    "tie_break": "Tie-break",
+    "super_tie_break": "Super tie-break",
+    "final": "Match complete. Winners: Clara and Bruno",
+    "inicio_de_game_tras_correccion": "Games: three, two",
+    "turno_15": "Fifteen minutes left on your booking",
+    "turno_5": "Five minutes left on your booking",
+    "turno_1": "One minute left",
+    "fin_del_turno": "Your time is up. Please leave the court within thirty seconds",
+    "balon_prestado": "Please return the ball",
+    "pronunciacion_para_el_motor": {}
+  },
+  "voces": {
+    "tomasa": {
+      "id": "tomasa",
+      "name": "Tomasa",
+      "lang": "es-AR",
+      "g": "Femenina",
+      "tech": "Microsoft es-AR-ElenaNeural · velocidad −4 % · tono +0 Hz",
+      "mp3": "voz/tomasa.mp3"
+    },
+    "tomas": {
+      "id": "tomas",
+      "name": "Tomás",
+      "lang": "es-AR",
+      "g": "Masculina",
+      "tech": "Microsoft es-AR-TomasNeural · velocidad −4 % · tono +0 Hz",
+      "mp3": "voz/tomas.mp3"
+    },
+    "heart": {
+      "id": "heart",
+      "name": "Heart",
+      "lang": "en",
+      "g": "Femenina",
+      "tech": "Kokoro-82M v1.0 · af_heart · en-us · velocidad 1.0 · 24 kHz mono",
+      "mp3": "voz/heart.mp3"
+    },
+    "guy": {
+      "id": "guy",
+      "name": "Guy",
+      "lang": "en",
+      "g": "Masculina",
+      "tech": "Microsoft en-US-GuyNeural · velocidad −4 % · tono +0 Hz",
+      "mp3": "voz/guy.mp3"
+    }
+  }
+}
