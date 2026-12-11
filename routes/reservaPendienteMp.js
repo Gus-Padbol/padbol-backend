@@ -1,3 +1,4 @@
+import {parseReservaBalon,reservaBalonSchemaError} from '../lib/reservaBalon.js';
 import { assertReservaNotClassOccurrencePg } from '../lib/clases/classBookingGuard.js';
 import {
   parsePositiveInt,
@@ -60,6 +61,7 @@ export function normalizeCrearPreferenciaReservaInput(body = {}) {
   const hora = normalizeHoraInicioReserva(horaRaw);
 
   return {
+    ...(Object.hasOwn(body,'balon')?{balon:parseReservaBalon(body.balon)}:Object.hasOwn(rd,'balon')?{balon:parseReservaBalon(rd.balon)}:{}),
     reserva_id: parsePositiveInt(src.reserva_id ?? src.id),
     sede_id: parsePositiveInt(src.sede_id ?? body.sedeId),
     sede: src.sede ? String(src.sede).trim() : (body.sedeNombre ? String(body.sedeNombre).trim() : null),
@@ -358,30 +360,31 @@ export async function ensureReservaPendienteParaMpPg(pgPool, body = {}, options 
   const creationOrigin = authUserId && quote && sedeId ? 'checkout_jugador_v1' : null;
   let reservaId;
   await assertSedeReservablePg(pgPool, input);
+  const ballColumn=input.balon!==undefined?', balon':'';
   try {
     const insertWithPricing = paymentProvider
       ? `INSERT INTO reservas (
            sede, sede_id, fecha, hora, hora_inicio, hora_fin, cancha, cancha_id,
            nombre, email, telefono, whatsapp,
            nivel, precio, precio_esperado, moneda, pricing_snapshot, payment_provider,
-           estado, pago_estado, duracion_minutos, user_id, origen_creacion
+           estado, pago_estado, duracion_minutos, user_id, origen_creacion${ballColumn}
          ) VALUES (
            $1, $2, $3, $4, $5, $6, $7, $8,
            $9, $10, $11, $12,
            $13, $14, $15, $16, $17::jsonb, $18,
-           $19, $20, $21, $22, $23
+           $19, $20, $21, $22, $23${input.balon!==undefined?', $24':''}
          )
          RETURNING id`
       : `INSERT INTO reservas (
            sede, sede_id, fecha, hora, hora_inicio, hora_fin, cancha, cancha_id,
            nombre, email, telefono, whatsapp,
            nivel, precio, precio_esperado, moneda, pricing_snapshot,
-           estado, pago_estado, duracion_minutos, user_id, origen_creacion
+           estado, pago_estado, duracion_minutos, user_id, origen_creacion${ballColumn}
          ) VALUES (
            $1, $2, $3, $4, $5, $6, $7, $8,
            $9, $10, $11, $12,
            $13, $14, $15, $16, $17::jsonb,
-           $18, $19, $20, $21, $22
+           $18, $19, $20, $21, $22${input.balon!==undefined?', $23':''}
          )
          RETURNING id`;
 
@@ -410,6 +413,7 @@ export async function ensureReservaPendienteParaMpPg(pgPool, body = {}, options 
         duracionMinutos,
         authUserId || input.user_id || null,
         creationOrigin,
+        ...(input.balon!==undefined?[input.balon]:[]),
       ]
       : [
         sedeNombre,
@@ -434,11 +438,13 @@ export async function ensureReservaPendienteParaMpPg(pgPool, body = {}, options 
         duracionMinutos,
         authUserId || input.user_id || null,
         creationOrigin,
+        ...(input.balon!==undefined?[input.balon]:[]),
       ];
 
     const { rows } = await pgPool.query(insertWithPricing, insertParams);
     reservaId = rows[0]?.id;
   } catch (insertErr) {
+    const missingBall=reservaBalonSchemaError(insertErr);if(missingBall)throw missingBall;
     if (isReservaSlotUniqueViolation(insertErr)) {
       throwReservaSlotConflictError();
     }
@@ -450,11 +456,11 @@ export async function ensureReservaPendienteParaMpPg(pgPool, body = {}, options 
         `INSERT INTO reservas (
            sede, sede_id, fecha, hora, hora_inicio, hora_fin, cancha, cancha_id,
            nombre, email, telefono, whatsapp,
-           nivel, precio, estado, pago_estado, duracion_minutos, user_id
+           nivel, precio, estado, pago_estado, duracion_minutos, user_id${ballColumn}
          ) VALUES (
            $1, $2, $3, $4, $5, $6, $7, $8,
            $9, $10, $11, $12,
-           $13, $14, 'pendiente', 'pendiente', $15, $16
+           $13, $14, 'pendiente', 'pendiente', $15, $16${input.balon!==undefined?', $17':''}
          )
          RETURNING id`,
         [
@@ -474,10 +480,12 @@ export async function ensureReservaPendienteParaMpPg(pgPool, body = {}, options 
           precio,
           duracionMinutos,
           authUserId || input.user_id || null,
+          ...(input.balon!==undefined?[input.balon]:[]),
         ],
       );
       reservaId = rows[0]?.id;
     } catch (fallbackErr) {
+      const missingBall=reservaBalonSchemaError(fallbackErr);if(missingBall)throw missingBall;
       if (isReservaSlotUniqueViolation(fallbackErr)) {
         throwReservaSlotConflictError();
       }

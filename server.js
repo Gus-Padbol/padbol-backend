@@ -1,3 +1,4 @@
+import {parseIncluirBalon,reservaBalonSchemaError} from './lib/reservaBalon.js';
 import { createSupportWhatsappQaCanaryAccessFactory } from './lib/supportWhatsappQaCanaryAccessCandidate.js';
 import { mountSupportExecutorCandidate } from './lib/supportExecutorCandidate.js';
 import { isWhatsappQaMenuEnabled } from './lib/whatsappQaMenuGate.js';
@@ -262,6 +263,7 @@ import {
   mapMisReservaRow,
   mapReservaDetailDto,
   mapReservaListDto,
+  reservaSelectWithBalon,
   RESERVA_ADMIN_SELECT,
   RESERVA_OWNER_SELECT,
 } from './lib/dto/reservaDto.js';
@@ -1645,7 +1647,7 @@ app.get('/api/reservas', async (req, res) => {
     }
 
     const isAdmin = scope.kind === 'all' || scope.kind === 'sede';
-    const selectCols = isAdmin ? RESERVA_ADMIN_SELECT : RESERVA_OWNER_SELECT;
+    const selectCols = reservaSelectWithBalon(isAdmin ? RESERVA_ADMIN_SELECT : RESERVA_OWNER_SELECT,parseIncluirBalon(req.query.incluir_balon));
 
     let query = supabaseAdmin
       .from('reservas')
@@ -1655,7 +1657,7 @@ app.get('/api/reservas', async (req, res) => {
     query = applyReservasListScopeToQuery(query, scope);
 
     const { data, error } = await query;
-    if (error) throw error;
+    if (error) throw reservaBalonSchemaError(error)||error;
     res.json((data || []).map((row) => mapReservaListDto(row, { isAdmin })));
   } catch (err) {
     sendHttpError(res, err);
@@ -1718,12 +1720,12 @@ app.get('/api/reservas/mis-reservas', async (req, res) => {
 
     const { data, error } = await supabaseAdmin
       .from('reservas')
-      .select(RESERVA_OWNER_SELECT)
+      .select(reservaSelectWithBalon(RESERVA_OWNER_SELECT,parseIncluirBalon(req.query.incluir_balon)))
       .or(filters.join(','))
       .order('fecha', { ascending: false })
       .order('hora', { ascending: false });
 
-    if (error) throw error;
+    if (error) throw reservaBalonSchemaError(error)||error;
 
     res.json((data || []).map(mapMisReservaRow));
   } catch (err) {
@@ -1790,6 +1792,7 @@ app.put('/api/reservas/:id', reservasWriteRateLimit, async (req, res) => {
       return res.status(authz.status).json({ error: authz.error });
     }
     const { access, rol } = authz;
+    const includeBall=parseIncluirBalon(req.query.incluir_balon);
 
     const updates = access === 'admin'
       ? buildAdminReservaPutUpdates(req.body, {
@@ -1808,9 +1811,9 @@ app.put('/api/reservas/:id', reservasWriteRateLimit, async (req, res) => {
       .from('reservas')
       .update(updates)
       .eq('id', id)
-      .select(access === 'admin' ? RESERVA_ADMIN_SELECT : RESERVA_OWNER_SELECT);
+      .select(reservaSelectWithBalon(access === 'admin' ? RESERVA_ADMIN_SELECT : RESERVA_OWNER_SELECT,includeBall||Object.hasOwn(updates,'balon')));
 
-    if (error) throw error;
+    if (error) throw reservaBalonSchemaError(error)||error;
 
     if (
       access === 'admin'

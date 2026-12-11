@@ -1,3 +1,4 @@
+import {parseReservaBalon} from '../lib/reservaBalon.js';
 import { verifiedSuspendedBookings } from '../lib/verifiedSuspendedBookings.js';
 import express from 'express';
 import { resolvePartidoSportFormat, resolvePartidoCourtContract } from '../lib/partidoSportFormat.js';
@@ -347,6 +348,7 @@ export function buildReservaInsertRow({
   pago_estado,
   duracion_minutos,
   user_id,
+  balon,
 }) {
   const horas = resolveHoraInicioYFinReserva({
     hora,
@@ -382,6 +384,8 @@ export function buildReservaInsertRow({
   if (pago_estado != null && pago_estado !== undefined) {
     row.pago_estado = asText(pago_estado);
   }
+
+  if(balon!==undefined)row.balon=parseReservaBalon(balon);
 
   delete row.canchaSeleccionada;
   delete row.cancha_nombre;
