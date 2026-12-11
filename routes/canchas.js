@@ -5,6 +5,8 @@ import {
   validateCanchaNombreVisible,
 } from '../lib/canchaDeporteCustom.js';
 import { requireSedeAdminForId } from '../lib/authAccess.js';
+import { resolveHttpStatus } from '../lib/httpErrors.js';
+import { assertCanchaRequestLifecycle } from '../lib/canchaLifecycle.js';
 
 function parsePositiveId(raw) {
   const n = parseInt(String(raw ?? '').trim(), 10);
@@ -137,6 +139,7 @@ export function mountCanchasRoutes(app, {
       const auth = await requireSedeAdminForId(req, res, id, adminDeps);
       if (!auth) return;
 
+      await assertCanchaRequestLifecycle(req,{supabaseAdmin,sedeId:id});
       const b = req.body || {};
       const nombreVal = validateCanchaNombreVisible(b.nombre, { required: true });
       if (!nombreVal.ok) return res.status(nombreVal.status).json({ error: nombreVal.error });
@@ -178,8 +181,8 @@ export function mountCanchasRoutes(app, {
       return res.status(201).json({ cancha: mapCanchaAdminDto(created, all) });
     } catch (err) {
       if (isMissingCanchaCustomColumnError(err)) return migrationPendingResponse(res);
-      const st = err.status || 500;
-      if (st >= 400 && st < 500) return res.status(st).json({ error: err.message || String(err) });
+      const st = resolveHttpStatus(err);
+      if (st >= 400 && (st < 500 || err.message === 'VENUE_OWNED_LIFECYCLE_LOOKUP_UNAVAILABLE')) return res.status(st).json({ error: err.message || String(err) });
       console.error('❌ POST /api/sedes/:id/canchas:', err?.message || err);
       return res.status(500).json({ error: err.message || String(err) });
     }
@@ -202,6 +205,7 @@ export function mountCanchasRoutes(app, {
       const auth = await requireSedeAdminForId(req, res, row.sede_id, adminDeps);
       if (!auth) return;
 
+      await assertCanchaRequestLifecycle(req,{supabaseAdmin,sedeId:row.sede_id});
       const b = req.body || {};
       if (!b || typeof b !== 'object' || Array.isArray(b)) {
         return res.status(400).json({ error: 'Body JSON inválido' });
@@ -257,8 +261,8 @@ export function mountCanchasRoutes(app, {
       return res.json({ cancha: mapCanchaAdminDto(updated, all) });
     } catch (err) {
       if (isMissingCanchaCustomColumnError(err)) return migrationPendingResponse(res);
-      const st = err.status || 500;
-      if (st >= 400 && st < 500) return res.status(st).json({ error: err.message || String(err) });
+      const st = resolveHttpStatus(err);
+      if (st >= 400 && (st < 500 || err.message === 'VENUE_OWNED_LIFECYCLE_LOOKUP_UNAVAILABLE')) return res.status(st).json({ error: err.message || String(err) });
       console.error('❌ PATCH /api/canchas/:id:', err?.message || err);
       return res.status(500).json({ error: err.message || String(err) });
     }
