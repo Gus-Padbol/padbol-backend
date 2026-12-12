@@ -32,6 +32,7 @@ import {
   partidoSolapaSlot,
   reservaSolapaSlot,
 } from '../lib/reservaSlotsHorarios.js';
+import { estaAbiertoParaReserva } from '../lib/reservaHorarioSede.js';
 import {
   SOLICITUD_ESTADOS_PENDIENTES,
   buildInvitacionPartidoRow,
@@ -857,7 +858,7 @@ export async function buildDisponibilidadSlots(
   const { data: sede, error: sedeErr } = await supabaseAdmin
     .from('sedes')
     .select(
-      'id, nombre, horario_apertura, horario_cierre, cantidad_canchas, precio_60min, precio_90min, precio_120min, precio_turno, precio_por_reserva',
+      'id, nombre, horario_apertura, horario_cierre, franjas_horarias, cantidad_canchas, precio_60min, precio_90min, precio_120min, precio_turno, precio_por_reserva',
     )
     .eq('id', sedeId)
     .maybeSingle();
@@ -1015,6 +1016,16 @@ async function isCourtBlocked(
   const canchaNum = Number(canchaValue);
   const horaSlot = formatHora(hora);
   const resolvedSedeId = sedeId ?? await resolveSedeIdFromNombre(supabaseAdmin, sedeNombre);
+
+  if (resolvedSedeId != null) {
+    const { data: schedule, error: scheduleErr } = await supabaseAdmin
+      .from('sedes')
+      .select('id,horario_apertura,horario_cierre,franjas_horarias')
+      .eq('id', resolvedSedeId)
+      .maybeSingle();
+    if (scheduleErr) throw scheduleErr;
+    if (!schedule || !estaAbiertoParaReserva(schedule, fecha, horaSlot, duracionMinutos)) return true;
+  }
 
   if (sedeNombre || resolvedSedeId != null) {
     const selectCols = 'id, fecha, hora, hora_inicio, hora_fin, cancha, estado, created_at, sede, sede_id, duracion_minutos';

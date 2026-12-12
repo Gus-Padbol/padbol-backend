@@ -141,6 +141,7 @@ import { reservaHoraInicioFromRow, reservaHoraFinFromRow, reservaMatchesSede } f
 import { createClasesRouter } from './routes/clases.js';
 import { registerModuloClasesRoutes } from './lib/moduloClases.js';
 import { mountSedesProfileRoutes } from './routes/sedesProfile.js';
+import { mountSedeMiSedeHorarioRoutes } from './routes/sedeMiSedeHorario.js';
 import { mountSedeContractsRoutes } from './routes/sedeContracts.js';
 import { createSedeContractPrivateStorage } from './lib/sedeContractPrivateStorage.js';
 import { mountSurgeRoutes } from './routes/surge.js';
@@ -1242,6 +1243,14 @@ mountSedesProfileRoutes(app, {
   fetchUserRoleRowForAuthUser,
   legacySuperAdminEmails: LEGACY_SUPER_ADMIN_EMAILS_API,
 });
+
+mountSedeMiSedeHorarioRoutes(app, {
+  supabaseAdmin,
+  pgPool,
+  getAuthenticatedUser,
+  fetchUserRoleRowForAuthUser,
+  legacySuperAdminEmails: LEGACY_SUPER_ADMIN_EMAILS_API,
+});
 // Archivo privado de contratos: adaptador concreto con el SDK existente, pero
 // apagado por defecto. Sin SEDE_CONTRATOS_PRIVATE_STORAGE_ENABLED='true' el
 // mount recibe null y el archivo falla cerrado; el metadata-only sigue activo.
@@ -1258,6 +1267,8 @@ mountSedeContractsRoutes(app, {
 mountClubCustomerImport(app,{pool:pgPool,getAuthenticatedUser,enabled:process.env.CLUB_CUSTOMER_IMPORT_ENABLED==='true'});
 mountCanchasRoutes(app, {
   supabaseAdmin,
+  pgPool,
+  atomicWritesEnabled: runtime.staging && process.env.CANCHAS_ATOMIC_WRITE_ENABLED === 'true',
   getAuthenticatedUser,
   fetchUserRoleRowForAuthUser,
   legacySuperAdminEmails: LEGACY_SUPER_ADMIN_EMAILS_API,

@@ -1,3 +1,4 @@
+import { writeCanchaCatalogAtomic } from '../lib/canchaCatalogWrite.js';
 import {
   buildCanchaDeporteWritePatch,
   isMissingCanchaCustomColumnError,
@@ -59,6 +60,8 @@ async function fetchCanchasRowsForSede(supabaseAdmin, sedeId) {
  */
 export function mountCanchasRoutes(app, {
   supabaseAdmin,
+  pgPool,
+  atomicWritesEnabled = false,
   getAuthenticatedUser,
   fetchUserRoleRowForAuthUser,
   legacySuperAdminEmails = [],
@@ -153,6 +156,13 @@ export function mountCanchasRoutes(app, {
       const depWrite = buildCanchaDeporteWritePatch(b, { mode: 'create' });
       if (!depWrite.ok) return res.status(depWrite.status).json({ error: depWrite.error });
 
+      // Explicit rollout only: OFF preserves historical behavior, not a repair claim.
+      if(atomicWritesEnabled){
+        const patch={nombre:nombreVal.nombre,estado,...depWrite.patch};
+        if(descripcion)patch.descripcion=descripcion;
+        const {row:created,all}=await writeCanchaCatalogAtomic({pgPool,sedeId:id,patch});
+        return res.status(201).json({cancha:mapCanchaAdminDto(created,all)});
+      }
       const existing = await fetchCanchasRowsForSede(supabaseAdmin, id);
       const enriched = canchasConNumeroReserva(existing);
       const nextOrden =
@@ -182,7 +192,7 @@ export function mountCanchasRoutes(app, {
     } catch (err) {
       if (isMissingCanchaCustomColumnError(err)) return migrationPendingResponse(res);
       const st = resolveHttpStatus(err);
-      if (st >= 400 && (st < 500 || err.message === 'VENUE_OWNED_LIFECYCLE_LOOKUP_UNAVAILABLE')) return res.status(st).json({ error: err.message || String(err) });
+      if (st >= 400 && (st < 500 || ['VENUE_OWNED_LIFECYCLE_LOOKUP_UNAVAILABLE','CANCHAS_ATOMIC_STORAGE_UNAVAILABLE'].includes(err.message))) return res.status(st).json({ error: err.message || String(err) });
       console.error('❌ POST /api/sedes/:id/canchas:', err?.message || err);
       return res.status(500).json({ error: err.message || String(err) });
     }
@@ -245,6 +255,10 @@ export function mountCanchasRoutes(app, {
         return res.status(400).json({ error: 'Ningún campo reconocido para actualizar' });
       }
 
+      if(atomicWritesEnabled){
+        const {row:updated,all}=await writeCanchaCatalogAtomic({pgPool,sedeId:row.sede_id,canchaId:cid,patch});
+        return res.json({cancha:mapCanchaAdminDto(updated,all)});
+      }
       const { data: updated, error } = await supabaseAdmin
         .from('canchas')
         .update(patch)
@@ -262,7 +276,7 @@ export function mountCanchasRoutes(app, {
     } catch (err) {
       if (isMissingCanchaCustomColumnError(err)) return migrationPendingResponse(res);
       const st = resolveHttpStatus(err);
-      if (st >= 400 && (st < 500 || err.message === 'VENUE_OWNED_LIFECYCLE_LOOKUP_UNAVAILABLE')) return res.status(st).json({ error: err.message || String(err) });
+      if (st >= 400 && (st < 500 || ['VENUE_OWNED_LIFECYCLE_LOOKUP_UNAVAILABLE','CANCHAS_ATOMIC_STORAGE_UNAVAILABLE'].includes(err.message))) return res.status(st).json({ error: err.message || String(err) });
       console.error('❌ PATCH /api/canchas/:id:', err?.message || err);
       return res.status(500).json({ error: err.message || String(err) });
     }
