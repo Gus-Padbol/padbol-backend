@@ -37,7 +37,25 @@
     "pronunciacion_para_el_motor": {
       "Tie-break": "Tái breik",
       "Super tie-break": "Súper tái breik"
-    }
+    },
+    "tanteo_par": [
+      "cero, cero",
+      "cero, quince",
+      "cero, treinta",
+      "cero, cuarenta",
+      "quince, cero",
+      "quince, quince",
+      "quince, treinta",
+      "quince, cuarenta",
+      "treinta, cero",
+      "treinta, quince",
+      "treinta, treinta",
+      "treinta, cuarenta",
+      "cuarenta, cero",
+      "cuarenta, quince",
+      "cuarenta, treinta",
+      "cuarenta, cuarenta"
+    ]
   },
   "en": {
     "puntos": [
@@ -74,7 +92,25 @@
     "turno_1": "One minute left",
     "fin_del_turno": "Your time is up. Please leave the court within thirty seconds",
     "balon_prestado": "Please return the ball",
-    "pronunciacion_para_el_motor": {}
+    "pronunciacion_para_el_motor": {},
+    "tanteo_par": [
+      "love, love",
+      "love, fifteen",
+      "love, thirty",
+      "love, forty",
+      "fifteen, love",
+      "fifteen, fifteen",
+      "fifteen, thirty",
+      "fifteen, forty",
+      "thirty, love",
+      "thirty, fifteen",
+      "thirty, thirty",
+      "thirty, forty",
+      "forty, love",
+      "forty, fifteen",
+      "forty, thirty",
+      "forty, forty"
+    ]
   },
   "voces": {
     "tomasa": {

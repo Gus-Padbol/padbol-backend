@@ -1,6 +1,6 @@
 import catalog from '../lib/courtVoiceCatalog.json' with { type: 'json' };
 
-export const COURT_VOICE_AUDIO_CATALOG_SHA256 = '75c058901142312dee51255fd50600d585df1037b0e56d6a2f30281e0346a7d2';
+export const COURT_VOICE_AUDIO_CATALOG_SHA256 = '604924eb676c8e07e5ac98e9641ad356ce3b6a2095daabf155e9ffbf4e07deff';
 export const COURT_VOICE_AUDIO_CONTRACT = Object.freeze({
   routes: Object.freeze({
     preview: 'POST /api/scoreboard/voz/:sedeId/:cancha/speaker/preview',
@@ -22,7 +22,7 @@ export const COURT_VOICE_AUDIO_CONTRACT = Object.freeze({
 });
 
 const FIXED_PHRASE_IDS = new Set([
-  'puntos', 'numeros_0_a_10', 'iguales_15', 'iguales_40', 'tie_break',
+  'puntos', 'tanteo_par', 'numeros_0_a_10', 'iguales_15', 'iguales_40', 'tie_break',
   'super_tie_break', 'turno_15', 'turno_5', 'turno_1', 'fin_del_turno', 'balon_prestado',
 ]);
 const VOICE_LOCALES = Object.freeze({
@@ -170,6 +170,9 @@ export function createCourtVoiceAudioRoutes({
     const voice = String(courtConfig.voz || '');
     const locale = courtConfig.idioma === 'en' ? 'en-US' : courtConfig.idioma;
     if (!VOICE_LOCALES[voice] || VOICE_LOCALES[voice] !== locale) return error(res, 409, 'COURT_VOICE_CONFIG_INVALID');
+    if (String(req.body?.phraseId ?? '') === 'tanteo_par' && courtConfig.tanteo !== true) {
+      return error(res, 409, 'COURT_VOICE_TANTEO_DISABLED');
+    }
 
     let spokenText;
     try {
