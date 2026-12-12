@@ -1,3 +1,5 @@
+import { validateCasualPartialCorrection } from '../src/scoreboard/casualPartialCorrection.js';
+import { installCasualPolicyAdapter, hydrateCasualPolicy, commitScoreboardMutation, stripCasualVirtuals, commitCasualPartialCorrection } from '../src/scoreboard/casualPolicyHydration.js';
 import {createHash} from 'node:crypto';
 import {issueNationsControlToken,readNationsControlDelegation} from '../src/scoreboard/nationsControlDelegation.js';
 import {runGamesMutation} from '../lib/torneos/nationsGamesMutationTransaction.js';
@@ -394,7 +396,7 @@ async function loadVenueContext(supabaseAdmin, sedeId) {
 
 async function enrichPartidoWithVenue(supabaseAdmin, partido, pool=null) {
   const ctx = await loadVenueContext(supabaseAdmin, partido?.sede_id);
-  return enrichPartidoResponse(await safeNationsScoreboardProjection(supabaseAdmin,partido,{pool}), ctx);
+  return enrichPartidoResponse(await safeNationsScoreboardProjection(supabaseAdmin,await hydrateCasualPolicy(supabaseAdmin,partido),{pool}), ctx);
 }
 
 async function emitScoreboardUpdate(io, partidoId, partido, supabaseAdmin = null, pool=null) {
@@ -405,7 +407,7 @@ async function emitScoreboardUpdate(io, partidoId, partido, supabaseAdmin = null
       sedeNombre: partido?.sede_nombre ?? null,
       canchas: [],
     };
-  const payload = enrichPartidoResponse(supabaseAdmin?await safeNationsScoreboardProjection(supabaseAdmin,partido,{pool}):partido, ctx);
+  const payload = enrichPartidoResponse(supabaseAdmin?await safeNationsScoreboardProjection(supabaseAdmin,await hydrateCasualPolicy(supabaseAdmin,partido),{pool}):partido, ctx);
   io.to(`scoreboard:${partidoId}`).emit('scoreboard:update', payload);
 }
 
@@ -435,11 +437,11 @@ async function fetchPartido(supabaseAdmin, partidoId) {
     err.status = 404;
     throw err;
   }
-  return data;
+  return hydrateCasualPolicy(supabaseAdmin, data);
 }
 
 async function savePartido(supabaseAdmin, partido, expectedUpdatedAt, { kind = 'update', history = null, historyId = null } = {}) {
-  const { data, error } = await supabaseAdmin.rpc('scoreboard_commit_mutation', {
+  const { data, error } = await commitScoreboardMutation(supabaseAdmin, partido, {
     p_id: partido.id, p_expected_updated_at: expectedUpdatedAt ?? null,
     p_next: partido, p_kind: kind, p_history: history, p_history_id: historyId,
   });
@@ -461,10 +463,12 @@ export function mountScoreboardRoutes(app, {
   nationsGamesPool = null,
   recoverNationsFinalization = null,
   nationsGamesEnabled = false,
+  casualScoringPolicyEnabled = false,
   scoreboardSuspensionCandidateEnabled = false,
   scoreboardSuspensionRecoveryEnabled = false,
 }) {
   const publicLineupPool=nationsGamesEnabled?nationsGamesPool:null;
+  installCasualPolicyAdapter(supabaseAdmin, { enabled: casualScoringPolicyEnabled, pool: publicLineupPool });
   const assertNationsScoreboardRead=(req,row)=>assertNationsScoreboardAudience(req,row,{db:supabaseAdmin,getAuthenticatedUser,getRole:user=>resolveAuthRole(user,{fetchUserRoleRowForAuthUser,legacySuperAdminEmails})});
   if (scoreboardSuspensionCandidateEnabled === true || scoreboardSuspensionRecoveryEnabled === true) {
     installScoreboardSuspensionRoutesCandidate(app, {
@@ -500,6 +504,7 @@ export function mountScoreboardRoutes(app, {
     const tracked=await nationsGamesPool.query('SELECT match_id FROM nations_marker_private.nations_marker_match WHERE match_id=$1',[partido.id]);
     if(!tracked.rows.length){if(context?.epoch!==undefined)throw Object.assign(new Error('GAME_TRACKING_MISSING'),{code:'GAME_TRACKING_MISSING',status:409});return null;}
     const out=await runGamesMutation({pool:nationsGamesPool,scoreboardId:partido.id,...context,kind,team,prepare:async locked=>{
+      locked = stripCasualVirtuals(locked); // Nations authority never consumes casual policy.
       if(['reset','tiebreak'].includes(kind))assertScoreboardMutable(locked);else assertScoreboardScoringActive(locked);
       await assertScoreboardScoringSupported(supabaseAdmin,locked);
       if(kind==='point'){const history=buildHistorialPuntoSnapshot(locked,team);registrarPunto(locked,team);return {next:locked,history};}
@@ -833,6 +838,33 @@ export function mountScoreboardRoutes(app, {
 
       const role = await resolveAuthRole(user, { fetchUserRoleRowForAuthUser, legacySuperAdminEmails });
       assertCanControlScoreboard(role, sid);
+      const links = pickScoreboardPartidoLinks(req.body);
+
+      // Una reserva vinculada SIEMPRE entra por el RPC transaccional: mismo lock
+      // que PUT owner, copia de config/rules y freeze. No se crea directo.
+      if (links.reserva_id != null && casualScoringPolicyEnabled) {
+        const expectedRevision = req.body?.expected_revision == null ? 0 : Number(req.body.expected_revision);
+        if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
+          return res.status(400).json({ error: 'expected_revision inválido' });
+        }
+        const opened = await supabaseAdmin.rpc('reserva_scoreboard_open', {
+          p_reserva_id: links.reserva_id,
+          p_actor_user_id: user.id,
+          p_expected_revision: expectedRevision,
+        });
+        if (opened.error) throw opened.error;
+        const result = opened.data || {};
+        if (result.status === 'forbidden') return res.status(403).json({ error: 'Sin permiso para esta cancha' });
+        if (result.status === 'not_found') return res.status(404).json({ error: 'Reserva no encontrada' });
+        if (result.status === 'conflict') return res.status(409).json({ error: result.code || 'Conflicto', scoreboard_id: result.scoreboard_id || null });
+        if (result.status === 'blocked') return res.status(409).json({ error: result.code });
+        if (result.status !== 'opened' && result.status !== 'already_opened' && result.status !== 'legacy_frozen') {
+          return res.status(503).json({ error: 'No se pudo abrir el marcador' });
+        }
+        const linked = await fetchPartido(supabaseAdmin, result.scoreboard_id);
+        const presented = await enrichPartidoWithVenue(supabaseAdmin, linked, publicLineupPool);
+        return res.status(result.status === 'already_opened' || result.status === 'legacy_frozen' ? 200 : 201).json(presented);
+      }
 
       const jugadoresA = Array.isArray(equipo_a_jugadores) ? equipo_a_jugadores : [];
       const jugadoresB = Array.isArray(equipo_b_jugadores) ? equipo_b_jugadores : [];
@@ -850,7 +882,7 @@ export function mountScoreboardRoutes(app, {
         torneo_id: torneo_id || null,
         torneo_nombre: torneo_nombre ? String(torneo_nombre).trim() : null,
         cancha,
-        ...pickScoreboardPartidoLinks(req.body),
+        ...links,
         equipo_a_nombre: String(equipo_a_nombre).trim(),
         equipo_b_nombre: String(equipo_b_nombre).trim(),
         equipo_a_jugadores: jugadoresA.map((j, idx) => ({
@@ -947,8 +979,11 @@ export function mountScoreboardRoutes(app, {
       const marker = await fetchPartido(supabaseAdmin, req.params.id);
       assertCanControlScoreboard(await resolveAuthRole(auth.user, { fetchUserRoleRowForAuthUser, legacySuperAdminEmails }), marker.sede_id);
       await assertScoreboardScoringSupported(supabaseAdmin, marker);
-      const input = validatePartialCorrection(req.body);
-      const { data, error } = await supabaseAdmin.rpc('scoreboard_correct_partial', { p_id: marker.id, p_expected: input.updatedAt, p_actor: auth.user.id, p_reason: input.reason, p_score: input.state });
+      const input = marker.casual_scoring_policy ? validateCasualPartialCorrection(marker, req.body) : validatePartialCorrection(req.body);
+      const correctionArgs = { p_id: marker.id, p_expected: input.updatedAt, p_actor: auth.user.id, p_reason: input.reason, p_score: input.state };
+      const { data, error } = marker.casual_scoring_policy
+        ? await commitCasualPartialCorrection(supabaseAdmin, marker, correctionArgs)
+        : await supabaseAdmin.rpc('scoreboard_correct_partial', correctionArgs);
       if (error?.code === '55000') return res.status(409).json({error:'El partido no permite corregir el parcial en su estado actual.'});
       if (error) throw error;
       if (!data) return res.status(409).json({error:'El marcador cambió. Actualiza y revisa antes de confirmar.'});

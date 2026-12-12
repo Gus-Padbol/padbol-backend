@@ -1,3 +1,4 @@
+import { hydrateCasualPolicy } from './casualPolicyHydration.js';
 import {
   hashControlToken,
   parseControlTokenParam,
@@ -77,5 +78,5 @@ export async function resolveScoreboardByControlToken(supabaseAdmin, rawToken) {
     throw err;
   }
 
-  return stripSensitiveControlFields(data);
+  return hydrateCasualPolicy(supabaseAdmin, stripSensitiveControlFields(data));
 }

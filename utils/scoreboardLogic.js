@@ -1,3 +1,4 @@
+import { casualRules, applyCasualPoint, casualMode } from '../src/scoreboard/casualScoringPolicy.js';
 import { applyScoreboardVenueLabels } from '../lib/scoreboardVenueLabels.js';
 
 const SCORE_ADVANTAGE = 45;
@@ -224,6 +225,7 @@ export function registrarPunto(partido, equipo) {
     throw Object.assign(new Error('El partido ya terminó'), { status: 400 });
   }
 
+  const casual = casualRules(partido);
   const snapshot = snapshotPartido(partido);
   const historial = Array.isArray(partido.historial_puntos) ? [...partido.historial_puntos] : [];
   historial.push(snapshot);
@@ -240,7 +242,9 @@ export function registrarPunto(partido, equipo) {
     equipo,
   });
 
-  if (partido.es_tiebreak) {
+  if (casual) {
+    applyCasualPoint(partido, equipo, casual);
+  } else if (partido.es_tiebreak) {
     partido.score_a = normalizePointScore(partido.score_a);
     partido.score_b = normalizePointScore(partido.score_b);
     winTiebreakPoint(partido, equipo);
@@ -279,6 +283,10 @@ export function cambiarSaque(partido) {
 }
 
 export function iniciarTiebreak(partido) {
+  const rules = casualRules(partido);
+  if (rules && (!rules.tb || partido.games_a !== 6 || partido.games_b !== 6 || casualMode(partido, rules) === 'stb')) {
+    throw Object.assign(new Error('Las reglas no permiten iniciar tiebreak en este parcial'), { status: 400 });
+  }
   if (partido.es_tiebreak) {
     throw Object.assign(new Error('Ya está en tie-break'), { status: 400 });
   }

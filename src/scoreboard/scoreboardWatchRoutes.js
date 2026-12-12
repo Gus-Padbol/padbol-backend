@@ -1,3 +1,4 @@
+import { hydrateCasualPolicy, commitWatchMutation } from './casualPolicyHydration.js';
 import { createWatchSession, claimWatchSession, resolveWatchSession, revokeWatchSession } from './scoreboardWatchSessionService.js';
 import { parseWatchAction, parseAtomicActionResult, toAtomicState } from './scoreboardWatchAction.js';
 import { stripSensitiveControlFields } from './scoreboardControlToken.js';
@@ -12,7 +13,7 @@ export function installScoreboardWatchRoutes(app, { db, boardColumns, authentica
     const { data, error } = await db.from('scoreboard_partidos').select(boardColumns).eq('id', id).maybeSingle();
     if (error) throw error;
     if (!data) throw Object.assign(new Error('Partido no encontrado'), { status:404 });
-    return stripSensitiveControlFields(data);
+    return hydrateCasualPolicy(db, stripSensitiveControlFields(data));
   }
   const wrap = (handler) => async(req,res) => {
     try { await handler(req,res); }
@@ -70,7 +71,7 @@ export function installScoreboardWatchRoutes(app, { db, boardColumns, authentica
     else if(action.accion==='start') startCronometro(row);
     else if(action.accion==='pause') pauseCronometro(row);
     else resetPartidoCompleto(row);
-    const {data,error}=await db.rpc('scoreboard_apply_watch_action',{p_session_id:session.id,p_action_id:action.action_id,p_device_id:action.device_id,p_expected_revision:action.expected_revision,p_expected_updated_at:updatedAt,p_next:toAtomicState(row),p_kind:kind,p_history:history,p_history_id:historyId});
+    const {data,error}=await commitWatchMutation(db,row,{p_session_id:session.id,p_action_id:action.action_id,p_device_id:action.device_id,p_expected_revision:action.expected_revision,p_expected_updated_at:updatedAt,p_next:toAtomicState(row),p_kind:kind,p_history:history,p_history_id:historyId});
     if(error) throw error;
     const result=parseAtomicActionResult(data);
     if(!result.deduplicated) await afterMutation(result.scoreboard,before);

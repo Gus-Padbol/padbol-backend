@@ -193,6 +193,7 @@ import { mountAdminProfesoresRoutes } from './routes/adminProfesores.js';
 import { mountAdminTorneosResumenStatsRoutes } from './routes/adminTorneosResumenStats.js';
 import { mountSupportTicketsRoutes } from './routes/supportTickets.js';
 import { mountRecorridosExternosRoutes } from './routes/recorridosExternos.js';
+import { mountReservaScoreboardConfigRoutes } from './routes/reservaScoreboardConfig.js';
 import { mountTorneoInteresRoutes } from './routes/torneoInteres.js';
 import { mountListaEsperaGeneralRoutes } from './routes/listaEsperaGeneral.js';
 import { mountLogrosPremiosRoutes } from './routes/logrosPremios.js';
@@ -333,6 +334,7 @@ globalThis.WebSocket = ws;
 dotenv.config();
 assertStagingIsolation();
 const runtime = backendRuntime();
+const casualScoringPolicyEnabled = runtime.staging && process.env.RESERVA_SCOREBOARD_CONFIG_ENABLED === 'true';
 // Capture the original fetch for the two narrowly scoped QA senders, then guard all other outbound traffic.
 const runWhatsappMetaQaStartupCheck = createWhatsappMetaQaStartupCheck();
 const whatsappQaSandboxServiceFactory = createWhatsappQaSandboxServiceFactory();
@@ -1382,6 +1384,7 @@ httpServer.once('close',stopNationsGamesRecovery);
 app.use('/api/scoreboard/partidos/:id/live', createScoreboardLiveRouter({pgPool,getAuthenticatedUser}));
 mountScoreboardRoutes(app, {
   supabaseAdmin,
+  casualScoringPolicyEnabled,
   nationsGamesEnabled,
   nationsGamesPool: pgPool,
   recoverNationsFinalization: scoreboardId=>recoverOneGamesFinalization({pool:pgPool,db:supabaseAdmin,scoreboardId}),
@@ -1610,6 +1613,13 @@ app.post('/api/reservas', reservasWriteRateLimit, crearReservaHandler({
   computePartidoDeadlineCancel,
   sendHttpError,
 }));
+
+if (casualScoringPolicyEnabled) mountReservaScoreboardConfigRoutes({
+  app,
+  getAuthenticatedUser,
+  supabaseAdmin,
+  resolveAdminRole: user => resolveAuthRoleForUser(user, { fetchUserRoleRowForAuthUser }),
+});
 
 // POST /api/reservas/:id/confirmar — deshabilitado: confirmación solo vía pago MP verificado
 app.post('/api/reservas/:id/confirmar', async (req, res) => {

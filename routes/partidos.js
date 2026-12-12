@@ -1,3 +1,4 @@
+import {reservaAvailabilityDates,withAvailabilityDateOffset} from '../lib/reservaAvailabilityDate.js';
 import {parseReservaBalon} from '../lib/reservaBalon.js';
 import { verifiedSuspendedBookings } from '../lib/verifiedSuspendedBookings.js';
 import express from 'express';
@@ -804,17 +805,18 @@ function mergeReservasById(rowsA, rowsB) {
 }
 
 export async function fetchDisponibilidadOccupancy(supabaseAdmin, { sedeId, sedeNombre, fecha }) {
-  const selectCols = 'id, hora, hora_inicio, hora_fin, cancha, cancha_id, estado, created_at, sede, sede_id, duracion_minutos';
+  const dates = reservaAvailabilityDates(fecha);
+  const selectCols = 'id, fecha, hora, hora_inicio, hora_fin, cancha, cancha_id, estado, created_at, sede, sede_id, duracion_minutos';
   const queries = [];
 
   if (sedeId != null) {
     queries.push(
-      supabaseAdmin.from('reservas').select(selectCols).eq('fecha', fecha).eq('sede_id', sedeId),
+      supabaseAdmin.from('reservas').select(selectCols).in('fecha', dates).eq('sede_id', sedeId),
     );
   }
   if (sedeNombre) {
     queries.push(
-      supabaseAdmin.from('reservas').select(selectCols).eq('fecha', fecha).eq('sede', sedeNombre),
+      supabaseAdmin.from('reservas').select(selectCols).in('fecha', dates).eq('sede', sedeNombre),
     );
   }
 
@@ -833,17 +835,17 @@ export async function fetchDisponibilidadOccupancy(supabaseAdmin, { sedeId, sede
 
   const { data: partidos, error: partidosErr } = await supabaseAdmin
     .from('partidos_abiertos')
-    .select('id, hora, cancha, estado, duracion_minutos, jugadores_confirmados, jugadores_requeridos, nivel')
+    .select('id, fecha, hora, cancha, estado, duracion_minutos, jugadores_confirmados, jugadores_requeridos, nivel')
     .eq('sede_id', sedeId)
-    .eq('fecha', fecha)
+    .in('fecha', dates)
     .in('estado', PARTIDO_BLOCKING_STATES);
 
   if (partidosErr) throw partidosErr;
 
   const released = await verifiedSuspendedBookings(supabaseAdmin, reservas);
   return {
-    reservas: filterBlockingReservas(reservas ?? []).filter(row => !released.has(String(row.id))),
-    partidos: partidos ?? [],
+    reservas: filterBlockingReservas(reservas ?? []).filter(row => !released.has(String(row.id))).map(row => withAvailabilityDateOffset(row, fecha)),
+    partidos: (partidos ?? []).map(row => withAvailabilityDateOffset(row, fecha)),
   };
 }
 
@@ -1008,22 +1010,23 @@ async function isCourtBlocked(
 ) {
   if (!sedeNombre && sedeId == null) return false;
 
+  const dates = reservaAvailabilityDates(fecha);
   const canchaValue = resolveReservaCanchaQueryText(cancha);
   const canchaNum = Number(canchaValue);
   const horaSlot = formatHora(hora);
   const resolvedSedeId = sedeId ?? await resolveSedeIdFromNombre(supabaseAdmin, sedeNombre);
 
   if (sedeNombre || resolvedSedeId != null) {
-    const selectCols = 'id, hora, hora_inicio, hora_fin, cancha, estado, created_at, sede, sede_id, duracion_minutos';
+    const selectCols = 'id, fecha, hora, hora_inicio, hora_fin, cancha, estado, created_at, sede, sede_id, duracion_minutos';
     const queries = [];
     if (resolvedSedeId != null) {
       queries.push(
-        supabaseAdmin.from('reservas').select(selectCols).eq('fecha', fecha).eq('sede_id', resolvedSedeId).in('estado', BLOCKING_RESERVA_ESTADOS),
+        supabaseAdmin.from('reservas').select(selectCols).in('fecha', dates).eq('sede_id', resolvedSedeId).in('estado', BLOCKING_RESERVA_ESTADOS),
       );
     }
     if (sedeNombre) {
       queries.push(
-        supabaseAdmin.from('reservas').select(selectCols).eq('fecha', fecha).eq('sede', sedeNombre).in('estado', BLOCKING_RESERVA_ESTADOS),
+        supabaseAdmin.from('reservas').select(selectCols).in('fecha', dates).eq('sede', sedeNombre).in('estado', BLOCKING_RESERVA_ESTADOS),
       );
     }
 
@@ -1032,7 +1035,7 @@ async function isCourtBlocked(
       if (r.error) throw r.error;
     }
 
-    const merged = mergeReservasById(results.flatMap((r) => r.data ?? []));
+    const merged = mergeReservasById(results.flatMap((r) => r.data ?? [])).map(row => withAvailabilityDateOffset(row, fecha));
     const released = await verifiedSuspendedBookings(supabaseAdmin, merged);
     const hit = filterBlockingReservas(merged).filter(row => !released.has(String(row.id))).some(
       (reserva) => Number(resolveReservaCanchaQueryText(reserva.cancha)) === canchaNum
@@ -1045,14 +1048,14 @@ async function isCourtBlocked(
 
   const { data: partidos, error: partidosErr } = await supabaseAdmin
     .from('partidos_abiertos')
-    .select('hora, cancha, estado, duracion_minutos')
+    .select('fecha, hora, cancha, estado, duracion_minutos')
     .eq('sede_id', resolvedSedeId)
-    .eq('fecha', fecha)
+    .in('fecha', dates)
     .in('estado', PARTIDO_BLOCKING_STATES);
 
   if (partidosErr) throw partidosErr;
 
-  return (partidos ?? []).some(
+  return (partidos ?? []).map(row => withAvailabilityDateOffset(row, fecha)).some(
     (partido) => PARTIDO_BLOCKING_STATES.includes(partido?.estado)
       && parseCourtNumberFromStorage(partido.cancha) === canchaNum
       && partidoSolapaSlot(partido, horaSlot, duracionMinutos),
