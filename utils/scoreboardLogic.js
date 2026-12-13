@@ -258,6 +258,14 @@ export function registrarPunto(partido, equipo) {
     equipo,
   });
 
+  if (partido.estado === 'terminado') {
+    // Keep the pre-winning clock available to the existing undo operation.
+    for (const key of ['cronometro_inicio', 'cronometro_pausado', 'cronometro_segundos']) {
+      if (Object.hasOwn(partido, key)) snapshot[key] = partido[key];
+    }
+    pauseCronometro(partido);
+  }
+
   partido.ultimo_punto = equipo;
   partido.updated_at = new Date().toISOString();
   return partido;
