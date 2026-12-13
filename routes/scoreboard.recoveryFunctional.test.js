@@ -110,6 +110,7 @@ CREATE TABLE public.scoreboard_partidos (
   historial_puntos jsonb DEFAULT '[]'::jsonb,
   cronometro_inicio timestamptz,
   cronometro_pausado boolean DEFAULT false,
+  tv_pause_started_at timestamptz,
   cronometro_segundos integer DEFAULT 0,
   control_token_hash text,
   control_token_created_at timestamptz,

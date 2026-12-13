@@ -1,3 +1,4 @@
+import {mountScoreboardScreenConfig} from './scoreboardScreenConfig.js';
 import {mountScoreboardFreeMatches} from './scoreboardFreeMatches.js';
 import {pickScoreboardPresentationPatch} from '../src/scoreboard/scoreboardPresentationPatch.js';
 import { validateCasualPartialCorrection } from '../src/scoreboard/casualPartialCorrection.js';
@@ -119,7 +120,7 @@ const SCOREBOARD_PARTIDO_SELECT = [
   'color_uniforme_a1', 'color_uniforme_a2', 'color_uniforme_b1', 'color_uniforme_b2',
   'estado', 'saque_actual', 'score_a', 'score_b', 'games_a', 'games_b', 'sets_a', 'sets_b',
   'historial_sets', 'es_tiebreak', 'ultimo_punto', 'historial_puntos',
-  'cronometro_inicio', 'cronometro_pausado', 'cronometro_segundos',
+  'cronometro_inicio', 'cronometro_pausado', 'cronometro_segundos', 'tv_pause_started_at',
   'created_at', 'updated_at', 'tv_plate_off', 'tv_pause_reason',
 ].join(', ');
 
@@ -805,6 +806,7 @@ export function mountScoreboardRoutes(app, {
     },
   );
 
+  mountScoreboardScreenConfig({app,db:supabaseAdmin,enabled:casualScoringPolicyEnabled,authenticate:getAuthenticatedUser});
   mountScoreboardFreeMatches({app,db:supabaseAdmin,enabled:casualScoringPolicyEnabled,authenticate:getAuthenticatedUser,
     resolveRole:user=>resolveAuthRole(user,{fetchUserRoleRowForAuthUser,legacySuperAdminEmails}),authorize:assertCanControlScoreboard,
     present:async id=>enrichPartidoWithVenue(supabaseAdmin,await fetchPartido(supabaseAdmin,id),publicLineupPool),
@@ -1377,7 +1379,9 @@ export function mountScoreboardRoutes(app, {
         .order('orden', { ascending: true });
 
       if (error) throw error;
-      return res.json({ sponsors: data || [] });
+      const screen=await supabaseAdmin.from('sedes').select('scoreboard_screen_config').eq('id',sid).maybeSingle();
+      if(screen.error)throw screen.error;
+      return res.json({ sponsors: data || [], config: screen.data?.scoreboard_screen_config || null });
     } catch (err) {
       console.error('❌ GET /api/scoreboard/sponsors/:sedeId:', err.message);
       return sendHttpError(res, err, { fallbackMessage: 'Error al obtener sponsors' });
