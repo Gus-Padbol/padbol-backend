@@ -13,7 +13,7 @@ export function stripCasualVirtuals(row) {
 export async function hydrateCasualPolicy(db,row) {
   if (!row) return row;
   const clean=stripCasualVirtuals(row), setup=installations.get(db);
-  if (!setup?.enabled || !clean.reserva_id || clean.torneo_id!=null || clean.partido_torneo_id!=null) return clean;
+  if (!setup?.enabled || clean.torneo_id!=null || clean.partido_torneo_id!=null) return clean;
   if (setup.pool) {
     const tracked=await setup.pool.query('SELECT match_id FROM nations_marker_private.nations_marker_match WHERE match_id=$1',[clean.id]);
     if(tracked.rows.length) return clean;
@@ -25,7 +25,8 @@ export async function hydrateCasualPolicy(db,row) {
   if(!data) return clean; // Legacy linked reservation with no snapshot remains legacy.
   if(String(data.partido_id)!==String(clean.id)||String(data.reserva_id)!==String(clean.reserva_id)||!Number.isSafeInteger(Number(data.revision))||Number(data.revision)<0) fail('CASUAL_POLICY_SCOPE_MISMATCH');
   const policy=clone(data.casual_scoring_policy);
-  if(String(policy?.reserva_id)!==String(clean.reserva_id)) fail('CASUAL_POLICY_SCOPE_MISMATCH');
+  if(clean.reserva_id!=null) {if(policy?.id!=='casual_reserva_v1'||String(policy.reserva_id)!==String(clean.reserva_id))fail('CASUAL_POLICY_SCOPE_MISMATCH');}
+  else if(policy?.id!=='casual_free_v1'||String(policy.partido_id)!==String(clean.id))fail('CASUAL_POLICY_SCOPE_MISMATCH');
   clean.casual_scoring_policy=policy;
   const rules=casualRules(clean); if(!rules) fail('CASUAL_POLICY_INVALID');
   if(JSON.stringify(Object.entries(rules).sort())!==JSON.stringify(Object.entries(data.rules??{}).sort())) fail('CASUAL_POLICY_RULES_MISMATCH');

@@ -804,6 +804,26 @@ export function mountScoreboardRoutes(app, {
     },
   );
 
+  app.post('/api/scoreboard/partidos/:id/revancha', async (req,res)=>{
+    try {
+      const {user,status,error:authError}=await getAuthenticatedUser(req);
+      if(!user)return res.status(status).json({error:authError});
+      if(!casualScoringPolicyEnabled)return res.status(503).json({error:'Revancha no disponible'});
+      const source=await fetchPartido(supabaseAdmin,req.params.id);
+      const role=await resolveAuthRole(user,{fetchUserRoleRowForAuthUser,legacySuperAdminEmails});
+      assertCanControlScoreboard(role,source.sede_id);
+      const {data,error}=await supabaseAdmin.rpc('scoreboard_rematch',{p_source:source.id,p_actor:user.id,p_expected:source.updated_at});
+      if(error)throw error;
+      if(data?.status==='forbidden')return res.status(403).json({error:'Sin permiso para esta cancha'});
+      if(data?.status==='not_found')return res.status(404).json({error:'Partido no encontrado'});
+      if(!['created','existing'].includes(data?.status))return res.status(409).json({error:data?.code||'No se pudo confirmar la revancha'});
+      const row=await fetchPartido(supabaseAdmin,data.scoreboard_id);
+      const enriched=await enrichPartidoWithVenue(supabaseAdmin,row,publicLineupPool);
+      await emitScoreboardUpdateSafe(io,row.id,row,supabaseAdmin,publicLineupPool);
+      return res.status(data.status==='existing'?200:201).json(enriched);
+    } catch(err){return sendHttpError(res,err,{fallbackMessage:'No se pudo crear la revancha'});}
+  });
+
   app.post('/api/scoreboard/partidos', async (req, res) => {
     try {
       const { user, status, error: authError } = await getAuthenticatedUser(req);

@@ -2,10 +2,11 @@
 export const CASUAL_POLICY_ID = 'casual_reserva_v1';
 const fail = (message = 'Reglas del marcador inválidas') => { throw Object.assign(new Error(message), {status:400}); };
 export function casualRules(row) {
-  if (!row?.reserva_id || row.torneo_id != null || row.partido_torneo_id != null) return null;
+  if (!row || row.torneo_id != null || row.partido_torneo_id != null) return null;
   const p = row.casual_scoring_policy;
-  if (p == null) return null;
-  if (p.id !== CASUAL_POLICY_ID) fail();
+  if (p == null || (!row.reserva_id && p.id!=='casual_free_v1')) return null;
+  if (p.id === 'casual_free_v1') { if(row.reserva_id!=null || String(p.partido_id)!==String(row.id)) fail(); }
+  else if(p.id !== CASUAL_POLICY_ID || !row.reserva_id) fail();
   const r = p.rules;
   if (!r || Object.keys(r).some(k => !['sets','games','dif2','tb','third'].includes(k)) || ![1,3].includes(r.sets) || r.games !== 6 || typeof r.dif2 !== 'boolean' || typeof r.tb !== 'boolean' || !['stb','set'].includes(r.third) || (!r.dif2 && r.tb)) fail();
   return r;
