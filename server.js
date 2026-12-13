@@ -2137,6 +2137,14 @@ app.post('/api/torneos', async (req, res) => {
     if (!auth) return;
 
     const payload = buildCrearTorneoPayload(req.body, auth.user.id);
+    if (!payload.continente_sede) return res.status(400).json({error:'Selecciona el continente de la sede.',code:'TOURNAMENT_CONTINENT_REQUIRED'});
+    // Test status comes from the authorized persisted venue, never a client flag.
+    if (targetSedeId != null) {
+      const venue = await supabaseAdmin.from('sedes').select('id,es_prueba').eq('id',targetSedeId).maybeSingle();
+      if (venue.error) throw venue.error;
+      if (!venue.data) return res.status(404).json({error:'Sede no encontrada'});
+      payload.es_prueba = venue.data.es_prueba === true;
+    }
     // The JWT/role/sede guard above authorizes this write; the anon client has no user JWT.
     const { data, error } = await supabaseAdmin
       .from('torneos')
