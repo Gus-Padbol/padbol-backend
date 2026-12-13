@@ -107,15 +107,15 @@ BEGIN
  IF FOUND THEN RETURN jsonb_build_object('status','existing','scoreboard_id',existing_id); END IF;
  IF b.updated_at IS DISTINCT FROM p_expected THEN RETURN jsonb_build_object('status','conflict','code','REMATCH_VERSION_CHANGED'); END IF;
  SELECT id INTO court_id FROM public.canchas WHERE sede_id=b.sede_id AND orden::text=b.cancha FOR UPDATE;
- IF NOT FOUND OR (b.cancha_id IS NOT NULL AND b.cancha_id<>court_id) THEN RETURN jsonb_build_object('status','blocked','code','REMATCH_COURT_SCOPE_INVALID'); END IF;
+ IF NOT FOUND THEN RETURN jsonb_build_object('status','blocked','code','REMATCH_COURT_SCOPE_INVALID'); END IF;
  IF b.cancha IS NULL OR EXISTS(SELECT 1 FROM public.scoreboard_partidos x WHERE x.sede_id=b.sede_id AND x.cancha=b.cancha AND x.id<>b.id AND x.estado IN ('pendiente','en_curso')) THEN RETURN jsonb_build_object('status','blocked','code','REMATCH_COURT_OCCUPIED'); END IF;
  SELECT * INTO s FROM public.scoreboard_match_config WHERE partido_id=p_source FOR SHARE;
  IF FOUND THEN PERFORM public.scoreboard_assert_casual_policy(p_source,jsonb_build_object('revision',s.revision,'reserva_id',b.reserva_id,'policy',s.casual_scoring_policy)); END IF;
  rules:=coalesce(s.rules,'{"sets":3,"games":6,"dif2":true,"tb":true,"third":"set"}'::jsonb);
  -- A trusted existing policy determines the winner and the losing team's serve.
  IF (b.sets_a < CASE WHEN rules->>'sets'='1' THEN 1 ELSE 2 END AND b.sets_b < CASE WHEN rules->>'sets'='1' THEN 1 ELSE 2 END) OR b.sets_a=b.sets_b THEN RETURN jsonb_build_object('status','blocked','code','REMATCH_WINNER_REQUIRED'); END IF;
- INSERT INTO public.scoreboard_partidos(sede_id,cancha,cancha_id,equipo_a_nombre,equipo_b_nombre,equipo_a_jugadores,equipo_b_jugadores,color_a,color_b,saque_actual,estado)
- VALUES(b.sede_id,b.cancha,court_id,b.equipo_a_nombre,b.equipo_b_nombre,b.equipo_a_jugadores,b.equipo_b_jugadores,b.color_a,b.color_b,CASE WHEN b.sets_a>b.sets_b THEN 'B' ELSE 'A' END,'pendiente') RETURNING id INTO next_id;
+ INSERT INTO public.scoreboard_partidos(sede_id,cancha,equipo_a_nombre,equipo_b_nombre,equipo_a_jugadores,equipo_b_jugadores,color_a,color_b,saque_actual,estado)
+ VALUES(b.sede_id,b.cancha,b.equipo_a_nombre,b.equipo_b_nombre,b.equipo_a_jugadores,b.equipo_b_jugadores,b.color_a,b.color_b,CASE WHEN b.sets_a>b.sets_b THEN 'B' ELSE 'A' END,'pendiente') RETURNING id INTO next_id;
  policy:=jsonb_build_object('id','casual_free_v1','partido_id',next_id,'rules',rules);
  cfg:=jsonb_build_object('version',1,'source_partido_id',p_source,'equipo_a_nombre',b.equipo_a_nombre,'equipo_b_nombre',b.equipo_b_nombre,'reglas',rules);
  INSERT INTO public.scoreboard_match_config(partido_id,reserva_id,config,rules,casual_scoring_policy,revision,fallback_ab,copied_by,source_partido_id)
