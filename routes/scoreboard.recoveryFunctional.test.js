@@ -297,6 +297,7 @@ before(async () => {
   clusterRunning = true;
   pool = new pg.Pool({ host: sockDir, port: PORT, user: 'postgres', database: 'postgres', max: 8 });
   await pool.query(FIXTURE_SCHEMA_SQL);
+  await pool.query(fs.readFileSync(path.join(__dirname,'..','sql','20261213191000_scoreboard_display_controls.sql'),'utf8'));
   await pool.query(fs.readFileSync(ATOMIC_SQL_PATH, 'utf8'));
   await pool.query(
     `INSERT INTO public.scoreboard_partidos (id, sede_id, equipo_a_nombre, equipo_b_nombre, estado)
@@ -553,4 +554,11 @@ test('token de control revocado y admin de otra sede rechazados; DTO sin token/h
   assert.equal(serialized.includes('control_token'), false);
   assert.equal(serialized.includes(controlToken), false);
   assert.equal(Object.hasOwn(get.body, 'control_token_hash'), false);
+});
+
+test('shared plate visibility persists through actual HTTP/Postgres and public read without score changes',async()=>{
+ const denied=await call('PATCH',`/api/scoreboard/partidos/${BOARD}`,{token:ADMIN8,body:{tv_plate_off:true}});assert.equal(denied.status,403);
+ const saved=await call('PATCH',`/api/scoreboard/partidos/${BOARD}`,{token:ADMIN9,body:{tv_plate_off:true,tv_pause_reason:'Descanso',score_a:99}});assert.equal(saved.status,200,JSON.stringify(saved.body));
+ const row=await boardRow();assert.equal(row.tv_plate_off,true);assert.equal(row.tv_pause_reason,'Descanso');assert.equal(row.score_a,0);
+ const publicRead=await call('GET',`/api/scoreboard/partidos/${BOARD}`);assert.equal(publicRead.status,200);assert.equal(publicRead.body.tv_plate_off,true);assert.equal(publicRead.body.tv_pause_reason,'Descanso');
 });

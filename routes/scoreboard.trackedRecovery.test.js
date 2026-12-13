@@ -286,6 +286,7 @@ before(async () => {
   clusterRunning = true;
   pool = new pg.Pool({ host: sockDir, port: PORT, user: 'postgres', database: 'postgres', max: 8 });
   await pool.query(FIXTURE_SCHEMA_SQL);
+  await pool.query(fs.readFileSync(path.join(__dirname,'..','sql','20261213191000_scoreboard_display_controls.sql'),'utf8'));
   await pool.query(fs.readFileSync(ATOMIC_SQL_PATH, 'utf8'));
   // Aggregate DDL taken from sql/tests/nations_games_atomic_history_candidate.mjs.
   await pool.query(`CREATE SCHEMA nations_marker_private;
