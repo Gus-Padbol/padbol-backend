@@ -1,3 +1,4 @@
+import {mountOwnedTournamentCatalog} from './routes/ownedTournamentCatalog.js';
 import {parseIncluirBalon,reservaBalonSchemaError} from './lib/reservaBalon.js';
 import { createSupportWhatsappQaCanaryAccessFactory } from './lib/supportWhatsappQaCanaryAccessCandidate.js';
 import { mountSupportExecutorCandidate } from './lib/supportExecutorCandidate.js';
@@ -2128,6 +2129,8 @@ registerModuloClasesRoutes(app, {
   canchasConNumeroReserva: clasesCanchasConNumeroReserva,
   assertReservaSinSolapeBackend: clasesAssertReservaSinSolape,
 });
+
+mountOwnedTournamentCatalog(app,{db:supabaseAdmin,authorize:requireTorneoAdminForSede});
 
 app.post('/api/torneos', async (req, res) => {
   try {
