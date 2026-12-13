@@ -1,3 +1,4 @@
+import {pickScoreboardPresentationPatch} from '../src/scoreboard/scoreboardPresentationPatch.js';
 import { validateCasualPartialCorrection } from '../src/scoreboard/casualPartialCorrection.js';
 import { installCasualPolicyAdapter, hydrateCasualPolicy, commitScoreboardMutation, stripCasualVirtuals, commitCasualPartialCorrection } from '../src/scoreboard/casualPolicyHydration.js';
 import {createHash} from 'node:crypto';
@@ -118,7 +119,7 @@ const SCOREBOARD_PARTIDO_SELECT = [
   'estado', 'saque_actual', 'score_a', 'score_b', 'games_a', 'games_b', 'sets_a', 'sets_b',
   'historial_sets', 'es_tiebreak', 'ultimo_punto', 'historial_puntos',
   'cronometro_inicio', 'cronometro_pausado', 'cronometro_segundos',
-  'created_at', 'updated_at',
+  'created_at', 'updated_at', 'tv_plate_off', 'tv_pause_reason',
 ].join(', ');
 
 const COLOR_UNIFORME_FIELDS = [
@@ -1016,7 +1017,7 @@ export function mountScoreboardRoutes(app, {
       assertCanControlScoreboard(role, partido.sede_id);
 
       const body = req.body ?? {};
-      const patch = { ...pickColorUniformes(body) };
+      const patch = { ...pickColorUniformes(body), ...pickScoreboardPresentationPatch(body) };
 
       const passthrough = [
         'equipo_a_nombre', 'equipo_b_nombre', 'equipo_a_jugadores', 'equipo_b_jugadores',
