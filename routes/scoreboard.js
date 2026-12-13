@@ -1,3 +1,4 @@
+import {mountScoreboardFreeMatches} from './scoreboardFreeMatches.js';
 import {pickScoreboardPresentationPatch} from '../src/scoreboard/scoreboardPresentationPatch.js';
 import { validateCasualPartialCorrection } from '../src/scoreboard/casualPartialCorrection.js';
 import { installCasualPolicyAdapter, hydrateCasualPolicy, commitScoreboardMutation, stripCasualVirtuals, commitCasualPartialCorrection } from '../src/scoreboard/casualPolicyHydration.js';
@@ -803,6 +804,11 @@ export function mountScoreboardRoutes(app, {
       }
     },
   );
+
+  mountScoreboardFreeMatches({app,db:supabaseAdmin,enabled:casualScoringPolicyEnabled,authenticate:getAuthenticatedUser,
+    resolveRole:user=>resolveAuthRole(user,{fetchUserRoleRowForAuthUser,legacySuperAdminEmails}),authorize:assertCanControlScoreboard,
+    present:async id=>enrichPartidoWithVenue(supabaseAdmin,await fetchPartido(supabaseAdmin,id),publicLineupPool),
+    publish:row=>emitScoreboardUpdateSafe(io,row.id,row,supabaseAdmin,publicLineupPool)});
 
   app.post('/api/scoreboard/partidos/:id/revancha', async (req,res)=>{
     try {
