@@ -64,6 +64,29 @@ export function mountReservaScoreboardConfigRoutes({ app, getAuthenticatedUser, 
     if (error) throw error;
     return data || null;
   };
+  // Optional attribution only; missing/ambiguous profile never invents an author.
+  const configuredBy = async (row, reserva) => {
+    const uid = String(row?.owner_user_id || '').trim();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(uid)
+        || uid.toLowerCase() !== String(reserva?.user_id || '').toLowerCase()
+        || String(row?.reserva_id) !== String(reserva?.id)
+        || !Number.isSafeInteger(row?.revision) || row.revision < 1
+        || row.fallback_ab !== false || row.config?.fallback_ab === true) return null;
+    try {
+      // Same canonical user_id relation and duplicate guard as authenticatedPlayerProfile.
+      const result = await supabaseAdmin.from('jugadores_perfil')
+        .select('user_id,nombre,apellido').eq('user_id', uid).limit(2);
+      if (result.error || !Array.isArray(result.data) || result.data.length !== 1) return null;
+      const profile = result.data[0];
+      if (String(profile?.user_id || '').toLowerCase() !== uid.toLowerCase()
+          || typeof profile.nombre !== 'string' || (profile.apellido != null && typeof profile.apellido !== 'string')) return null;
+      const nombre = profile.nombre.normalize('NFC').replace(/\s+/gu, ' ').trim();
+      const apellido = String(profile.apellido || '').normalize('NFC').replace(/\s+/gu, ' ').trim();
+      const displayName = [nombre, apellido].filter(Boolean).join(' ');
+      if (!nombre || displayName.length > 120) return null;
+      return { display_name: displayName };
+    } catch { return null; }
+  };
   const fallback = () => ({ version: 1, fallback_ab: true, equipos: [{ nombre: 'Equipo A', jugadores: ['Jugador 1', 'Jugador 2'], color: COLORES[0] }, { nombre: 'Equipo B', jugadores: ['Jugador 1', 'Jugador 2'], color: COLORES[1] }], reglas: { sets: 3, games: 6, dif2: true, tb: true, third: 'stb' } });
 
   app.get('/api/reservas/:id/scoreboard-config', async (req, res) => {
@@ -79,8 +102,9 @@ export function mountReservaScoreboardConfigRoutes({ app, getAuthenticatedUser, 
       const admin = !owner && await adminFor(auth.user, reserva.sede_id);
       if (!owner && !admin) return json(res, 404, { error: 'No encontrada' });
       const row = await loadConfig(id);
-      if (!row) return json(res, 200, { reserva_id: id, config: fallback(), revision: 0, fallback_ab: true, frozen: false, opened_scoreboard_id: null });
-      return json(res, 200, { reserva_id: id, config: row.config, revision: row.revision, owner_user_id: row.owner_user_id, fallback_ab: row.fallback_ab, frozen: Boolean(row.frozen_at || row.opened_scoreboard_id), opened_scoreboard_id: row.opened_scoreboard_id || null });
+      if (!row) return json(res, 200, { reserva_id: id, config: fallback(), revision: 0, fallback_ab: true, frozen: false, opened_scoreboard_id: null, configured_by: null });
+      const configured_by = await configuredBy(row, reserva);
+      return json(res, 200, { reserva_id: id, config: row.config, revision: row.revision, owner_user_id: row.owner_user_id, fallback_ab: row.fallback_ab, frozen: Boolean(row.frozen_at || row.opened_scoreboard_id), opened_scoreboard_id: row.opened_scoreboard_id || null, configured_by });
     } catch { return json(res, 503, { error: 'No disponible' }); }
   });
 
