@@ -1490,7 +1490,7 @@ app.get('/api/sedes/:id', async (req, res) => {
 
     const [withCatalog] = await enrichSedesWithCourtCatalog(supabaseAdmin, [pickPublicSedeWithPaymentStatus(data)]);
     const dto = enrichSedeWithHeroPhoto(withCatalog);
-    res.json(canReadQaCatalogRow({...data, es_prueba:true}, audience) ? dto : pickPlayerSedeSummary(dto));
+    res.json(resolveTorneoAdminAccess(audience, data.id).allowed ? dto : pickPlayerSedeSummary(dto));
   } catch (err) {
     console.error('❌ Error GET /api/sedes/:id:', err.message);
     sendHttpError(res, err);
