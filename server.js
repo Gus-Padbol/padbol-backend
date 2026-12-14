@@ -1,3 +1,4 @@
+import {initializeQaCommercialCore} from './lib/crmCommercialQaBootstrap.js';
 import {createQaFipaEnrollmentMiddleware} from './lib/torneos/qaFipaEnrollment.js';
 import {createQaFipaGate} from './lib/torneos/qaFipaGate.js';
 import {mountOwnedTournamentCatalog} from './routes/ownedTournamentCatalog.js';
@@ -923,7 +924,8 @@ registerAcademyStudentRoutes(app,{db:supabaseAdmin,authUserFromBearer:async req=
   return user;
 }});
 // The team workspace is inert until all rollout gates and its database migration are verified.
-initializeCommercialRollout({
+const qaCommercialCore=initializeQaCommercialCore({app,db:supabaseAdmin,pool:pgPool,runtime,authUserFromBearer,resolveTrustedSuperadmin:createCommercialSuperadminResolver(supabaseAdmin)});
+if (!qaCommercialCore.enabled) initializeCommercialRollout({
   app,
   db: supabaseAdmin,
   authUserFromBearer,
