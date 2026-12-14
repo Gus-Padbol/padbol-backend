@@ -1,6 +1,7 @@
 import {mountOwnedTournamentCatalog} from './routes/ownedTournamentCatalog.js';
 import {mountTorneoPlantillasRoutes} from './routes/torneoPlantillas.js';
 import {mountCrmCompetitionRequestsQa} from './routes/crmCompetitionRequestsQa.js';
+import {mountSedeCompetitionRequestsQa} from './routes/sedeCompetitionRequestsQa.js';
 import {parseIncluirBalon,reservaBalonSchemaError} from './lib/reservaBalon.js';
 import { createSupportWhatsappQaCanaryAccessFactory } from './lib/supportWhatsappQaCanaryAccessCandidate.js';
 import { mountSupportExecutorCandidate } from './lib/supportExecutorCandidate.js';
@@ -910,6 +911,7 @@ registerCrmAdminRoutes(app, {
 registerWhatsappMediaAccessRoute(app, { crmAdminService, supabaseAdmin, authUserFromBearer, fetchUserRoleRow, fetchUserRoleRowForAuthUser });
 registerProspectRoutes(app, { db:supabaseAdmin, pool:pgPool, authUserFromBearer, resolveTrustedSuperadmin:createCommercialSuperadminResolver(supabaseAdmin) });
 mountCrmCompetitionRequestsQa(app,{pool:pgPool,db:supabaseAdmin,runtime,authUserFromBearer,resolveTrustedSuperadmin:createCommercialSuperadminResolver(supabaseAdmin)});
+mountSedeCompetitionRequestsQa(app,{pool:pgPool,runtime,getAuthenticatedUser,fetchUserRoleRowForAuthUser,legacySuperAdminEmails:LEGACY_SUPER_ADMIN_EMAILS_API});
 registerCrmSpaceAdminRoutes(app, { db:supabaseAdmin, pool:pgPool, authUserFromBearer, resolveTrustedSuperadmin:createCommercialSuperadminResolver(supabaseAdmin) });
 registerCrmSpaceTicketRoutes(app, { db:supabaseAdmin, pool:pgPool, authUserFromBearer, resolveTrustedSuperadmin:createCommercialSuperadminResolver(supabaseAdmin) });
 registerAcademyPaymentRoutes(app,{db:supabaseAdmin,inboundSecret:process.env.CRM_INBOUND_FORM_SECRET || process.env.CRM_INBOUND_EMAIL_SECRET || '',authUserFromBearer});
