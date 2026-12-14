@@ -1,3 +1,4 @@
+import {assertQaRuntime,createQaGuardedPool,qaGuardRequired} from '../lib/sedeQaRuntimeGuard.js';
 import { requireSedeAdminForId } from '../lib/authAccess.js';
 import { createTorneoPlantillaRepository } from '../lib/torneos/torneoPlantillaRepository.js';
 import {
@@ -33,12 +34,18 @@ export function mountTorneoPlantillasRoutes(app, {
   getAuthenticatedUser,
   fetchUserRoleRowForAuthUser,
   legacySuperAdminEmails = [],
+  runtime,pgPool,env=process.env,
 }) {
   const authDeps = { getAuthenticatedUser, fetchUserRoleRowForAuthUser, legacySuperAdminEmails };
-  const repo = createTorneoPlantillaRepository({ db: supabaseAdmin });
+  const qaExtras=qaGuardRequired(runtime,env);
+  if(qaExtras)assertQaRuntime(runtime,env);
+  const qaPool=qaExtras?createQaGuardedPool(pgPool,{runtime,env}):null;
+  const repo = createTorneoPlantillaRepository({ db: supabaseAdmin,qaExtras,qaPool });
 
   async function authorize(req, res, sedeId) {
-    return requireSedeAdminForId(req, res, sedeId, authDeps);
+    const auth=await requireSedeAdminForId(req, res, sedeId, authDeps);
+    if(auth&&qaExtras)await qaPool.query('SELECT 1');
+    return auth;
   }
 
   app.get('/api/admin/sedes/:sedeId/torneo-plantillas', async (req, res) => {
@@ -60,7 +67,7 @@ export function mountTorneoPlantillasRoutes(app, {
       if (!auth) return;
       if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) return res.status(400).json({ error: 'Body JSON inválido.' });
       const nombre = normalizeTorneoPlantillaName(req.body.nombre);
-      const config = normalizeTorneoPlantillaConfig(req.body.config);
+      const config = normalizeTorneoPlantillaConfig(req.body.config,{qaExtras});
       const requestHash = hashTorneoPlantillaPayload(nombre, config);
       const idempotencyKey = headerKey(req);
       const existing = await repo.findIdempotent({ sedeId, createdBy: auth.user.id, idempotencyKey });

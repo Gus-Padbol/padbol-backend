@@ -1,3 +1,11 @@
+import {createQaRegistrationWindowService,createQaRegistrationAfterCreate,registrationWindowHttpError} from './lib/torneos/qaRegistrationWindow.js';
+import {createQaLightningAfterCreate} from './lib/torneos/qaLightningPreparation.js';
+import {mountQaLightningRoutes} from './routes/qaLightning.js';
+import {createQaGuardedPool} from './lib/sedeQaRuntimeGuard.js';
+import {persistPromotionAfterCreate} from './lib/torneos/tournamentPromotionQa.js';
+import {mountTournamentPromotionQa} from './routes/tournamentPromotionQa.js';
+import {createQaTournamentCalendarStore} from './lib/torneos/qaTournamentCalendar.js';
+import {mountQaTournamentCalendarRoutes} from './routes/qaTournamentCalendar.js';
 import {createQaFipaManualPreparation} from './lib/torneos/qaFipaManualPreparation.js';
 import {mountSedeInstructorRequestsQa} from './routes/sedeInstructorRequestsQa.js';
 import {initializeQaCommercialCore} from './lib/crmCommercialQaBootstrap.js';
@@ -1224,6 +1232,13 @@ async function qaCatalogAudience(req) {
 }
 
 app.use(createQaFipaEnrollmentMiddleware({pool:pgPool,runtime,getAuthenticatedUser}));
+const qaRegistrationWindowService=createQaRegistrationWindowService({pool:pgPool,runtime});
+const qaLightningAfterCreate=createQaLightningAfterCreate({runtime});
+const qaRegistrationAfterCreate=createQaRegistrationAfterCreate({runtime});
+const qaTournamentCalendarStore=createQaTournamentCalendarStore({pool:pgPool,runtime,afterCreate:async(client,context)=>{await qaLightningAfterCreate(client,context);await qaRegistrationAfterCreate(client,context);await persistPromotionAfterCreate(client,context);}});
+mountQaLightningRoutes(app,{pool:pgPool,runtime,getAuthenticatedUser});
+mountTournamentPromotionQa(app,{pool:pgPool,runtime,getAuthenticatedUser,fetchUserRoleRowForAuthUser});
+mountQaTournamentCalendarRoutes(app,{store:qaTournamentCalendarStore,runtime,getAuthenticatedUser});
 app.use('/api/torneos/:torneoId', createTournamentReadVisibility({db:supabaseAdmin,getAudience:qaCatalogAudience,onError:sendHttpError}));
 
 // GET sedes
@@ -1262,7 +1277,7 @@ mountSedesProfileRoutes(app, {
 
 mountSedeMiSedeSettingsRoutes(app, {
   supabaseAdmin,
-  pgPool,
+  pgPool:createQaGuardedPool(pgPool,{runtime,env:process.env}),
   getAuthenticatedUser,
   fetchUserRoleRowForAuthUser,
   qaCatalogAudience,
@@ -1578,6 +1593,7 @@ app.get('/api/disponibilidad', async (req, res) => {
       fecha,
       duracionMinutos,
       expandCourts,
+      calendarBlockRanges:qaTournamentCalendarStore?await qaTournamentCalendarStore.courtBlocks(sedeId,fecha):[],
       deporte: req.query.deporte,
     });
 
@@ -2081,7 +2097,7 @@ async function requireTorneoAdminByTorneoId(req, res, torneoId) {
 mountNationsCupRoutes(app, { db: supabaseAdmin, getAuthenticatedUser, getRole: user => resolveAuthRoleForUser(user, LEGACY_TORNEO_ADMIN_DEPS) });
 mountNationsCountryRankingRoutes(app, { db: supabaseAdmin });
 mountQaManualTeamsRoutes(app, { db: supabaseAdmin, getAuthenticatedUser });
-mountTournamentParticipantsRoutes(app, { db: supabaseAdmin, getAuthenticatedUser, qaFipaManualPreparation:createQaFipaManualPreparation({pool:pgPool,runtime}) });
+mountTournamentParticipantsRoutes(app, { db: supabaseAdmin, getAuthenticatedUser, qaFipaManualPreparation:createQaFipaManualPreparation({pool:pgPool,runtime}), qaRegistrationWindowService });
 registerNationsActivationRoutes(app, { pool: pgPool, authUserFromBearer, selectorSourceDep: loadOfficialFipaSource, fichaReadinessDep: user => readNationsFichaReadiness({ supabaseAdmin, user }), enrollmentReadinessDep: user => readNationsEnrollmentReadiness({ supabaseAdmin, user }) });
 mountTournamentPlanningRoutes(app, {db:supabaseAdmin, requireTorneoAdmin:requireTorneoAdminByTorneoId});
 mountNationalTeamRoutes(app, { db: supabaseAdmin, getAuthenticatedUser, getRole: user => resolveAuthRoleForUser(user, LEGACY_TORNEO_ADMIN_DEPS) });
@@ -2155,7 +2171,7 @@ registerModuloClasesRoutes(app, {
 
 const qaFipaGate=createQaFipaGate({pool:pgPool,runtime});
 mountOwnedTournamentCatalog(app,{db:supabaseAdmin,authorize:requireTorneoAdminForSede});
-mountTorneoPlantillasRoutes(app,{supabaseAdmin,getAuthenticatedUser,fetchUserRoleRowForAuthUser,legacySuperAdminEmails:LEGACY_SUPER_ADMIN_EMAILS_API});
+mountTorneoPlantillasRoutes(app,{supabaseAdmin,pgPool,runtime,getAuthenticatedUser,fetchUserRoleRowForAuthUser,legacySuperAdminEmails:LEGACY_SUPER_ADMIN_EMAILS_API});
 
 app.post('/api/torneos', async (req, res) => {
   try {
@@ -2172,6 +2188,11 @@ app.post('/api/torneos', async (req, res) => {
       if (venue.error) throw venue.error;
       if (!venue.data) return res.status(404).json({error:'Sede no encontrada'});
       payload.es_prueba = venue.data.es_prueba === true;
+    }
+    if(req.body.calendario_qa!==undefined){
+      if(!qaTournamentCalendarStore)return res.status(403).json({code:'QA_CALENDAR_UNAVAILABLE',error:'Calendario disponible sólo en QA.'});
+      const row=await qaTournamentCalendarStore.create({payload,calendar:req.body.calendario_qa,actorId:auth.user.id,idempotencyKey:req.get('Idempotency-Key'),rawBody:req.body});
+      return res.json([row]);
     }
     // The JWT/role/sede guard above authorizes this write; the anon client has no user JWT.
     const { data, error } = await supabaseAdmin
@@ -2195,10 +2216,11 @@ app.get('/api/torneos', async (req, res) => {
 
     if (error) throw error;
     const audience = await qaCatalogAudience(req);
-    res.json((data || [])
+    const visible=(data || [])
       .filter(row => canReadQaCatalogRow(row, audience))
       .filter(row => canReadPublicTournamentCatalogRow(row, audience))
-      .map(mapTorneoPublicRow));
+      .map(mapTorneoPublicRow);
+    res.json(qaRegistrationWindowService?await qaRegistrationWindowService.decorate(visible):visible);
   } catch (err) {
     sendHttpError(res, err);
   }
@@ -2258,7 +2280,7 @@ app.get('/api/torneos/:id', async (req, res) => {
 
     if (error) throw error;
     if (!canReadQaCatalogRow(data, await qaCatalogAudience(req))) return res.status(404).json({error:'Torneo no encontrado'});
-    res.json(mapTorneoPublicRow(data));
+    const visible=mapTorneoPublicRow(data);res.json(qaRegistrationWindowService?(await qaRegistrationWindowService.decorate([visible]))[0]:visible);
   } catch (err) {
     sendHttpError(res, err);
   }
@@ -2306,8 +2328,11 @@ app.put('/api/torneos/:id', async (req, res) => {
     const currentAccess=resolveTorneoAdminAccess(auth,current.sede_id);
     if(!currentAccess.allowed){sendTorneoAdminForbidden(res,auth,currentAccess.reason);return;}
     let qaOpened;
-    try { qaOpened=await qaFipaGate.maybeOpen(current,patch); }
-    catch(error){if(error?.code==='FIPA_APPROVAL_REQUIRED')return res.status(409).json({error:error.message,code:error.code,estado_autorizacion_fipa:error.estado_autorizacion_fipa});throw error;}
+    try {
+      if(qaRegistrationWindowService&&['abierto','inscripcion','inscripcion_abierta'].includes(String(patch.estado||'').trim().toLowerCase()))await qaRegistrationWindowService.assertManualOpen(Number(id));
+      qaOpened=await qaFipaGate.maybeOpen(current,patch);
+    }
+    catch(error){const windowError=registrationWindowHttpError(error);if(windowError)return res.status(409).json(windowError);if(error?.code==='FIPA_APPROVAL_REQUIRED')return res.status(409).json({error:error.message,code:error.code,estado_autorizacion_fipa:error.estado_autorizacion_fipa});throw error;}
     if(qaOpened)return res.json([qaOpened]);
     if (patch.estado === 'en_curso' && !current.plan_nations && !['en_curso','activo'].includes(current.estado)) {
       const {data:equipos,error:teamError}=await supabaseAdmin.from('equipos').select('*').eq('torneo_id',Number(id)).order('id');
@@ -2324,6 +2349,7 @@ app.put('/api/torneos/:id', async (req, res) => {
     if (!error && !data?.length) return res.status(409).json({ code: 'TORNEO_CHANGED_RETRY', error: 'El torneo cambió. Actualiza antes de volver a guardar.' });
 
     if (error?.message?.includes('TORNEO_STRUCTURE_FROZEN')) return res.status(409).json({error:'El formato y la capacidad no se pueden cambiar porque el torneo ya tiene fixture o resultados.'});
+    const windowError=registrationWindowHttpError(error);if(windowError)return res.status(409).json(windowError);
     if (error) throw error;
     res.json(data);
   } catch (err) {

@@ -597,6 +597,10 @@ export function isReservaBlockingSlot(
   { hora, canchaNum, duracionMinutos = 90 },
   nowMs = Date.now(),
 ) {
+  if(reserva?.tipo==='torneo_bloqueo'){
+    const match=String(hora||'').match(/^([01]\d|2[0-3]):([0-5]\d)$/);if(!match||Number(reserva.cancha)!==canchaNum)return false;
+    const start=Number(match[1])*60+Number(match[2]);return start<reserva.end_min&&reserva.start_min<start+Number(duracionMinutos);
+  }
   if (!isBlockingReserva(reserva, nowMs)) return false;
   const court = resolveReservaCanchaQueryText(reserva.cancha ?? reserva.cancha_id);
   if (Number(court) !== canchaNum) return false;
@@ -852,7 +856,7 @@ export async function fetchDisponibilidadOccupancy(supabaseAdmin, { sedeId, sede
 
 export async function buildDisponibilidadSlots(
   supabaseAdmin,
-  { sedeId, fecha, duracionMinutos, expandCourts = false, deporte = null },
+  { sedeId, fecha, duracionMinutos, expandCourts = false, deporte = null, excludeCourtIds = [], calendarBlockRanges = [] },
 ) {
   const sport = normalizeAvailabilitySport(deporte);
   const { data: sede, error: sedeErr } = await supabaseAdmin
@@ -867,7 +871,7 @@ export async function buildDisponibilidadSlots(
   if (!sede) return null;
 
   const [catalog] = await enrichSedesWithCourtCatalog(supabaseAdmin, [sede]);
-  const courts = catalog.canchas_activas.filter(court => !sport || court.deporte === sport);
+  const courts = catalog.canchas_activas.filter(court => (!sport || court.deporte === sport) && !excludeCourtIds.map(Number).includes(Number(court.id)));
   if (!courts.length) return [];
   const courtNumbers = courts.map(court => court.numero);
   const courtByNumber = new Map(courts.map(court => [court.numero, court]));
@@ -875,7 +879,11 @@ export async function buildDisponibilidadSlots(
     supabaseAdmin,
     { sedeId, sedeNombre: sede.nombre, fecha },
   );
-  const blockingReservas = occupancy.reservas;
+  const blockingReservas = [...occupancy.reservas,...calendarBlockRanges.flatMap(block=>{
+    const court=courts.find(c=>Number(c.id)===Number(block.court_id));
+    if(!court||!Number.isFinite(block.start_min)||!Number.isFinite(block.end_min)||block.start_min>=block.end_min)return [];
+    return [{tipo:'torneo_bloqueo',cancha:court.numero,start_min:block.start_min,end_min:block.end_min}];
+  })];
   // Older matches may have saved a visible court name instead of "Cancha N".
   const blockingPartidos = occupancy.partidos.map(row => {
     if (parseCourtNumberFromStorage(row.cancha) != null) return row;
