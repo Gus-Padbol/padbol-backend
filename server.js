@@ -1,3 +1,4 @@
+import {createQaFipaGate} from './lib/torneos/qaFipaGate.js';
 import {mountOwnedTournamentCatalog} from './routes/ownedTournamentCatalog.js';
 import {mountTorneoPlantillasRoutes} from './routes/torneoPlantillas.js';
 import {mountCrmCompetitionRequestsQa} from './routes/crmCompetitionRequestsQa.js';
@@ -2145,6 +2146,7 @@ registerModuloClasesRoutes(app, {
   assertReservaSinSolapeBackend: clasesAssertReservaSinSolape,
 });
 
+const qaFipaGate=createQaFipaGate({pool:pgPool,runtime});
 mountOwnedTournamentCatalog(app,{db:supabaseAdmin,authorize:requireTorneoAdminForSede});
 mountTorneoPlantillasRoutes(app,{supabaseAdmin,getAuthenticatedUser,fetchUserRoleRowForAuthUser,legacySuperAdminEmails:LEGACY_SUPER_ADMIN_EMAILS_API});
 
@@ -2296,6 +2298,10 @@ app.put('/api/torneos/:id', async (req, res) => {
     });
     const currentAccess=resolveTorneoAdminAccess(auth,current.sede_id);
     if(!currentAccess.allowed){sendTorneoAdminForbidden(res,auth,currentAccess.reason);return;}
+    let qaOpened;
+    try { qaOpened=await qaFipaGate.maybeOpen(current,patch); }
+    catch(error){if(error?.code==='FIPA_APPROVAL_REQUIRED')return res.status(409).json({error:error.message,code:error.code,estado_autorizacion_fipa:error.estado_autorizacion_fipa});throw error;}
+    if(qaOpened)return res.json([qaOpened]);
     if (patch.estado === 'en_curso' && !current.plan_nations && !['en_curso','activo'].includes(current.estado)) {
       const {data:equipos,error:teamError}=await supabaseAdmin.from('equipos').select('*').eq('torneo_id',Number(id)).order('id');
       if(teamError)throw teamError;
