@@ -1,3 +1,4 @@
+import {createQaFipaEnrollmentMiddleware} from './lib/torneos/qaFipaEnrollment.js';
 import {createQaFipaGate} from './lib/torneos/qaFipaGate.js';
 import {mountOwnedTournamentCatalog} from './routes/ownedTournamentCatalog.js';
 import {mountTorneoPlantillasRoutes} from './routes/torneoPlantillas.js';
@@ -1217,6 +1218,7 @@ async function qaCatalogAudience(req) {
   return user ? {user, role: await resolveAuthRoleForUser(user, LEGACY_TORNEO_ADMIN_DEPS)} : null;
 }
 
+app.use(createQaFipaEnrollmentMiddleware({pool:pgPool,runtime,getAuthenticatedUser}));
 app.use('/api/torneos/:torneoId', createTournamentReadVisibility({db:supabaseAdmin,getAudience:qaCatalogAudience,onError:sendHttpError}));
 
 // GET sedes

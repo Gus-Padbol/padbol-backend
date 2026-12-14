@@ -25,6 +25,9 @@ app.post('/api/torneos/confirmar-inscripcion', async (req, res) => {
     });
     return res.json(decision);
   } catch (err) {
+    if ((err?.code==='55000' && ['FIPA_APPROVAL_REQUIRED','FIPA_REGISTRATION_NOT_OPEN'].includes(err.message)) || (err?.code==='40001' && err.message==='FIPA_GATE_RETRY')) {
+      return res.status(409).json({error:err.message==='FIPA_APPROVAL_REQUIRED'?'La última solicitud FIPA debe estar aprobada.':err.message==='FIPA_REGISTRATION_NOT_OPEN'?'La inscripción del torneo todavía no está abierta.':'El torneo cambió. Actualiza y vuelve a intentar.',code:err.message});
+    }
     if (err?.status) return res.status(err.status).json({ error: err.message, code: err.code || 'ENROLLMENT_REJECTED' });
     logError(err);
     return res.status(500).json({ error: 'No se pudo confirmar la inscripción.', code: 'ENROLLMENT_FAILED' });
