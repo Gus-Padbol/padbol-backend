@@ -1,3 +1,4 @@
+import {createQaFipaManualPreparation} from './lib/torneos/qaFipaManualPreparation.js';
 import {mountSedeInstructorRequestsQa} from './routes/sedeInstructorRequestsQa.js';
 import {initializeQaCommercialCore} from './lib/crmCommercialQaBootstrap.js';
 import {createQaFipaEnrollmentMiddleware} from './lib/torneos/qaFipaEnrollment.js';
@@ -2080,7 +2081,7 @@ async function requireTorneoAdminByTorneoId(req, res, torneoId) {
 mountNationsCupRoutes(app, { db: supabaseAdmin, getAuthenticatedUser, getRole: user => resolveAuthRoleForUser(user, LEGACY_TORNEO_ADMIN_DEPS) });
 mountNationsCountryRankingRoutes(app, { db: supabaseAdmin });
 mountQaManualTeamsRoutes(app, { db: supabaseAdmin, getAuthenticatedUser });
-mountTournamentParticipantsRoutes(app, { db: supabaseAdmin, getAuthenticatedUser });
+mountTournamentParticipantsRoutes(app, { db: supabaseAdmin, getAuthenticatedUser, qaFipaManualPreparation:createQaFipaManualPreparation({pool:pgPool,runtime}) });
 registerNationsActivationRoutes(app, { pool: pgPool, authUserFromBearer, selectorSourceDep: loadOfficialFipaSource, fichaReadinessDep: user => readNationsFichaReadiness({ supabaseAdmin, user }), enrollmentReadinessDep: user => readNationsEnrollmentReadiness({ supabaseAdmin, user }) });
 mountTournamentPlanningRoutes(app, {db:supabaseAdmin, requireTorneoAdmin:requireTorneoAdminByTorneoId});
 mountNationalTeamRoutes(app, { db: supabaseAdmin, getAuthenticatedUser, getRole: user => resolveAuthRoleForUser(user, LEGACY_TORNEO_ADMIN_DEPS) });
