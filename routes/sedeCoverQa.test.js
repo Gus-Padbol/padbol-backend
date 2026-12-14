@@ -1,0 +1,10 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import {mountSedeCoverQa} from './sedeCoverQa.js';
+import {QA_SERVICE,QA_PROJECT,QA_URL} from '../lib/sedeQaRuntimeGuard.js';
+const runtime={staging:true,mode:'staging',outboundDeliveryEnabled:false,backgroundJobsEnabled:false,pushSendEnabled:false};
+const env={RENDER_SERVICE_ID:QA_SERVICE,RENDER_EXTERNAL_URL:QA_URL,SUPABASE_URL:`https://${QA_PROJECT}.supabase.co`,STAGING_SUPABASE_PROJECT_REF:QA_PROJECT,RENDER_GIT_COMMIT:'a'.repeat(40)};
+function setup(overrides={}){const routes=[],app={post:(path,handler)=>routes.push({method:'POST',path,handler}),get:(path,handler)=>routes.push({method:'GET',path,handler})};let calls=0;const service=mountSedeCoverQa(app,{pool:{connect:()=>{calls++;throw Error('MUST_NOT_REACH_DB');}},storage:{},runtime,env,getAuthenticatedUser:async()=>({user:null,status:401,error:'AUTH_REQUIRED'}),fetchUserRoleRowForAuthUser:async()=>null,...overrides});return {routes,service,calls:()=>calls};}
+const response=()=>({statusCode:200,status(code){this.statusCode=code;return this;},json(body){this.body=body;return this;},set(){return this;}});
+await test('production runtime mounts no route',()=>{const state=setup({runtime:{mode:'production'},env:{}});assert.equal(state.routes.length,0);assert.equal(state.service,undefined);});
+await test('QA no token denied before DB/storage for read and write',async()=>{const state=setup();for(const route of state.routes){const res=response();await route.handler({params:{id:'1'},body:{portada_qa:true},headers:{}},res,()=>{});assert.equal(res.statusCode,401);}assert.equal(state.calls(),0);});
+await test('legacy photo request passes through unchanged; QA invalid environment fails closed',async()=>{let next=0;const state=setup({env:{...env,SUPABASE_URL:'https://wrong.invalid'}}),post=state.routes.find(r=>r.method==='POST');await post.handler({params:{id:'1'},body:{foto_base64:'legacy'}},response(),()=>{next++;});assert.equal(next,1);const res=response();await post.handler({params:{id:'1'},body:{portada_qa:true}},res,()=>{});assert.equal(res.statusCode,503);assert.equal(state.calls(),0);});

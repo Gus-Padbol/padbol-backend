@@ -1,3 +1,5 @@
+import {backendRuntime} from '../lib/backendRuntime.js';
+import {assertQaRuntime,createQaGuardedPool} from '../lib/sedeQaRuntimeGuard.js';
 import { requireSedeAdminForId } from '../lib/authAccess.js';
 import { canReadQaCatalogRow } from '../lib/qaCatalogVisibility.js';
 import { resolveHttpStatus } from '../lib/httpErrors.js';
@@ -27,7 +29,7 @@ export function mountSedeMiSedeSettingsRoutes(app, {
       if (!venue || !canReadQaCatalogRow(venue, await qaCatalogAudience(req), { env })) return res.status(404).json({ error: 'SEDE_NOT_FOUND' });
       // The DTO deliberately omits the actor and timestamps: only player-visible
       // cancellation conditions and peak prices are exposed through this GET.
-      return res.json(await readMiSedeSettings(pgPool, id));
+      return res.json(await readMiSedeSettings(pgPool, id, {courtVersions:true}));
     } catch (err) { return failure(res, err); }
   });
   app.patch('/api/sedes/:id/mi-sede-settings', async (req, res) => {
@@ -35,7 +37,9 @@ export function mountSedeMiSedeSettingsRoutes(app, {
       const id = idFrom(req, res); if (id == null) return;
       const auth = await requireSedeAdminForId(req, res, id, { getAuthenticatedUser, fetchUserRoleRowForAuthUser });
       if (!auth) return;
-      return res.json(await saveMiSedeSettings(pgPool, { sedeId: id, actorId: auth.user.id, patch: req.body, env }));
+      const manual=Object.hasOwn(req.body||{},'cobros_en_sede');
+      if(manual)assertQaRuntime(backendRuntime(env),env);
+      return res.json(await saveMiSedeSettings(manual?createQaGuardedPool(pgPool,{runtime:backendRuntime(env),env}):pgPool, { sedeId: id, actorId: auth.user.id, patch: req.body, env }));
     } catch (err) { return failure(res, err); }
   });
 }

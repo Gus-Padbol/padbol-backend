@@ -10,7 +10,7 @@ function fixture(overrides = {}) {
   const chain = { select: () => chain, eq: () => chain, maybeSingle: async () => ({ data: { id: 4, es_prueba: true } }) };
   mountSedeMiSedeSettingsRoutes(app, {
     env, supabaseAdmin: { from: () => { calls.push('venue'); return chain; } },
-    pgPool: { query: async () => { calls.push('settings'); return { rows: [{ revision: 1, settings: { cancelacion: { activo: true, horas: 2 } }, updated_by: user.id }] }; } },
+    pgPool: { query: async (sql) => { if(sql.includes('xmin::text'))return{rows:[{id:10,version:'123'}]};calls.push('settings'); return { rows: [{ revision: 1, settings: { cancelacion: { activo: true, horas: 2 } }, updated_by: user.id }] }; } },
     qaCatalogAudience: async () => ({ user, role: { rol: 'admin_club', sede_id: 4 } }),
     getAuthenticatedUser: async () => ({ user }), fetchUserRoleRowForAuthUser: async () => ({ role: 'admin_club', sede_id: 4 }),
     ...overrides,
@@ -35,7 +35,7 @@ test('QA venue visibility conceals settings from ordinary anonymous viewers', as
 test('scoped player-readable settings omit the editor identity', async () => {
   const f = fixture(); const res = await f.run('get');
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(res.body, { sede_id: 4, revision: 1, configured: true, settings: { cancelacion: { activo: true, horas: 2 } } });
+  assert.deepEqual(res.body, { canchas_versions:{'10':'123'}, sede_id: 4, revision: 1, configured: true, settings: { cancelacion: { activo: true, horas: 2 } } });
 });
 test('foreign venue administrators cannot write', async () => {
   const f = fixture({ fetchUserRoleRowForAuthUser: async () => ({ role: 'admin_club', sede_id: 5 }) });
@@ -52,4 +52,13 @@ test('invalid identifiers do not query the venue or settings', async () => {
   const f = fixture();
   for (const id of ['0', '-1', '4junk', '9007199254740992']) assert.equal((await f.run('get', { id })).statusCode, 400);
   assert.deepEqual(f.calls, []);
+});
+
+test('court version read failure remains unavailable rather than a fake token',async()=>{
+ const f=fixture({pgPool:{query:async(sql)=>{
+  if(sql.includes('xmin::text'))throw Error('private');
+  return {rows:[{revision:1,settings:{}}]};
+ }}});
+ const r=await f.run('get');assert.equal(r.statusCode,503);
+ assert.deepEqual(r.body,{error:'MI_SEDE_SETTINGS_UNAVAILABLE'});
 });

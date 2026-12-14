@@ -129,6 +129,7 @@ export function mountSedesProfileRoutes(app, {
   getAuthenticatedUser,
   fetchUserRoleRowForAuthUser,
   legacySuperAdminEmails = [],
+  decorateVisibleSedeCovers = async rows => rows,
 }) {
   /** Sesión opcional: lectura pública; con Bearer se enriquecen flags en partidos. */
   async function optionalAuthUser(req) {
@@ -159,7 +160,9 @@ export function mountSedesProfileRoutes(app, {
       }
 
       const [withCatalog] = await enrichSedesWithCourtCatalog(supabaseAdmin, [sede]);
-      const sedeEnriched = enrichSedeWithHeroPhoto(withCatalog);
+      const [withCover]=await decorateVisibleSedeCovers([withCatalog]);
+      if(withCover.cover_qa_expires_in)res.set('Cache-Control','private, no-store');
+      const sedeEnriched = enrichSedeWithHeroPhoto(withCover);
       const deporte = (sedeEnriched.deportes_disponibles?.[0] ?? 'padbol').toLowerCase();
       const hubHero = await fetchHubHeroImage(supabaseAdmin, deporte);
       const fotos = collectSedeFotos(sedeEnriched, hubHero);

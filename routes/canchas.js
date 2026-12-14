@@ -34,7 +34,7 @@ function mapCanchaAdminDto(row, allRowsSameSede) {
   const enriched = canchasConNumeroReserva(allRowsSameSede);
   const hit = enriched.find((c) => Number(c.id) === Number(row.id));
   const dto = mapCanchaPublicDto(row, { orden: hit ? hit.numero_reserva : null });
-  return dto;
+  return {...dto,...(row.qa_visibility_version?{qa_visibility_version:row.qa_visibility_version}:{})};
 }
 
 function migrationPendingResponse(res) {

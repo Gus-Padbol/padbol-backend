@@ -1,3 +1,4 @@
+import {readQaManualPaymentChoice,withQaManualBooking} from './lib/miSedeManualPayments.js';
 import {createQaRegistrationWindowService,createQaRegistrationAfterCreate,registrationWindowHttpError} from './lib/torneos/qaRegistrationWindow.js';
 import {createQaLightningAfterCreate} from './lib/torneos/qaLightningPreparation.js';
 import {mountQaLightningRoutes} from './routes/qaLightning.js';
@@ -159,6 +160,7 @@ import { reservaHoraInicioFromRow, reservaHoraFinFromRow, reservaMatchesSede } f
 import { createClasesRouter } from './routes/clases.js';
 import { registerModuloClasesRoutes } from './lib/moduloClases.js';
 import { mountSedesProfileRoutes } from './routes/sedesProfile.js';
+import {createSedeCoverBodyGate,mountSedeCoverQa} from './routes/sedeCoverQa.js';
 import { mountSedeMiSedeHorarioRoutes } from './routes/sedeMiSedeHorario.js';
 import { mountSedeMiSedeSettingsRoutes } from './routes/sedeMiSedeSettings.js';
 import { mountSedeContractsRoutes } from './routes/sedeContracts.js';
@@ -438,6 +440,7 @@ app.use(createProfilePhotoGate({
 // del parser global de 100 KB; el resto de las rutas conserva el default.
 app.use(createClubCustomerImportBodyGate());
 app.use(createContentDesignsBodyGate());
+app.use(createSedeCoverBodyGate({runtime}));
 app.use(express.json({
   verify: (req, _res, buf) => {
     if (req.originalUrl === '/api/webhooks/stripe' || req.url === '/api/webhooks/stripe' || req.path === CRM_EMAIL_PROVIDER_PATH) {
@@ -1241,6 +1244,8 @@ mountTournamentPromotionQa(app,{pool:pgPool,runtime,getAuthenticatedUser,fetchUs
 mountQaTournamentCalendarRoutes(app,{store:qaTournamentCalendarStore,runtime,getAuthenticatedUser});
 app.use('/api/torneos/:torneoId', createTournamentReadVisibility({db:supabaseAdmin,getAudience:qaCatalogAudience,onError:sendHttpError}));
 
+const qaSedeCover=mountSedeCoverQa(app,{pool:pgPool,storage:supabaseAdmin.storage,runtime,getAuthenticatedUser,fetchUserRoleRowForAuthUser});
+
 // GET sedes
 app.get('/api/sedes', async (req, res) => {
   try {
@@ -1258,7 +1263,8 @@ app.get('/api/sedes', async (req, res) => {
     console.log(`✓ GET /api/sedes — ${(data || []).length} sede(s)`);
     const audience = await qaCatalogAudience(req);
     const visible = (data || []).filter(row => canReadQaCatalogRow(row, audience));
-    const sedes = await enrichSedesWithCourtCatalog(supabaseAdmin, visible.map(row => pickPlayerSedeSummary(pickPublicSedeWithPaymentStatus(row))));
+    let sedes = await enrichSedesWithCourtCatalog(supabaseAdmin, visible.map(row => pickPlayerSedeSummary(pickPublicSedeWithPaymentStatus(row))));
+    if(qaSedeCover){sedes=await qaSedeCover.decorateVisible(sedes);res.set('Cache-Control','private, no-store');}
     res.json(sport ? sedes.filter(sede => sede.deportes_disponibles.includes(sport)) : sedes);
   } catch (err) {
     console.error('❌ Error GET /api/sedes:', err.message);
@@ -1267,6 +1273,7 @@ app.get('/api/sedes', async (req, res) => {
 });
 
 mountSedesProfileRoutes(app, {
+  decorateVisibleSedeCovers:qaSedeCover?.decorateVisible,
   qaCatalogAudience,
   supabase,
   supabaseAdmin,
@@ -1527,7 +1534,8 @@ app.get('/api/sedes/:id', async (req, res) => {
     }
 
     const [withCatalog] = await enrichSedesWithCourtCatalog(supabaseAdmin, [pickPublicSedeWithPaymentStatus(data)]);
-    const dto = enrichSedeWithHeroPhoto(withCatalog);
+    let dto = enrichSedeWithHeroPhoto(withCatalog);
+    if(qaSedeCover){[dto]=await qaSedeCover.decorateVisible([dto]);res.set('Cache-Control','private, no-store');}
     res.json(resolveTorneoAdminAccess(audience, data.id).allowed ? dto : pickPlayerSedeSummary(dto));
   } catch (err) {
     console.error('❌ Error GET /api/sedes/:id:', err.message);
@@ -3594,17 +3602,19 @@ app.post('/api/crear-preferencia', paymentsRateLimit, async (req, res) => {
     );
     const sedePayment = sedePaymentRows[0] || {};
     const metodoPago = String(sedePayment.metodo_pago || '').trim().toLowerCase();
-    const isManualPayment = ['manual', 'presencial', 'efectivo', 'pago_en_sede', 'pago en sede'].includes(metodoPago);
+    const manualChoice=await readQaManualPaymentChoice(pgPool,resolvedSedeId,req.body.payment_provider);
+    const isManualPayment = manualChoice?manualChoice.provider==='manual':['manual', 'presencial', 'efectivo', 'pago_en_sede', 'pago en sede'].includes(metodoPago);
     if (isManualPayment) {
+      if(manualChoice&&!hasCheckoutQuote(req.body)&&(!Number.isSafeInteger(req.body.manual_payment_revision)||req.body.manual_payment_revision!==manualChoice.revision))return res.status(409).json({code:'MANUAL_PAYMENT_CHANGED',error:'MANUAL_PAYMENT_CHANGED',operation_created:false});
       try {
-        const pending = await ensureReservaPendienteParaMpPg(pgPool, req.body, {
+        const pending = await withQaManualBooking(pgPool,{sedeId:resolvedSedeId,expected:manualChoice,body:req.body},(client,policy)=>ensureReservaPendienteParaMpPg(client, req.body, {
           authUser: user,
-          quote,
+          quote:policy?{...quote,pricing_snapshot:{...quote.pricing_snapshot,pago_en_sede:{medios:policy.config.medios,revision:policy.revision}}}:quote,
           paymentProvider: 'manual',
           initialEstado: 'pendiente_pago_manual',
           initialPagoEstado: 'pendiente',
           requirePaymentSchema: true,
-        });
+        }));
         await registerMembresiaUsoIncluidaIfNeeded({ quote, user, reservaId: pending.reserva_id, sedeId: resolvedSedeId });
         return res.status(201).json({
           reserva_id: pending.reserva_id,
