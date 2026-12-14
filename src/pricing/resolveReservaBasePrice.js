@@ -1,3 +1,4 @@
+import { resolveStoredMiSedePeakPrice } from '../../lib/miSedeSettingsPricing.js';
 const DEFAULT_TZ = 'America/Argentina/Buenos_Aires';
 
 export const VALID_SURGE_DEPORTES = new Set(['padbol', 'padel', 'pickleball', 'tenis']);
@@ -6,6 +7,7 @@ export const VALID_SURGE_DEPORTES = new Set(['padbol', 'padel', 'pickleball', 't
 export const DEPORTE_CUSTOM_PRICING = 'custom';
 
 export const PRICE_SOURCES = {
+  SEDE_PEAK: 'mi_sede_peak',
   FRANJA_PRECIO: 'franjas_precio',
   SEDES_DURACIONES_DEPORTE: 'sedes_duraciones_deporte',
   SEDES_DURACIONES_BASE: 'sedes_duraciones_base',
@@ -221,6 +223,7 @@ export async function resolveReservaBasePrice(supabaseAdmin, {
   slotInicio = null,
   timezone = null,
   skipFranjas = false,
+  env = process.env,
 } = {}) {
   const sid = parseInt(String(sedeId), 10);
   if (!Number.isFinite(sid) || sid <= 0) {
@@ -241,6 +244,11 @@ export async function resolveReservaBasePrice(supabaseAdmin, {
   const tz = String(timezone ?? sedeRow.timezone ?? DEFAULT_TZ).trim() || DEFAULT_TZ;
 
   if (!skipFranjas && slotInicio) {
+    const peak = await resolveStoredMiSedePeakPrice(supabaseAdmin, { sedeId: sid, slotInicio, timezone: tz, deporte: dep, duracion, env });
+    if (peak) return {
+      ...buildBaseResult({ precio: peak.precio, source: PRICE_SOURCES.SEDE_PEAK, sedeId: sid, deporte: dep, duracionMinutos: duracion }),
+      settings_revision: peak.settings_revision,
+    };
     try {
       const franja = await resolveFranjaPrecio(supabaseAdmin, {
         sedeId: sid,

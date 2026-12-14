@@ -1,0 +1,41 @@
+import { requireSedeAdminForId } from '../lib/authAccess.js';
+import { canReadQaCatalogRow } from '../lib/qaCatalogVisibility.js';
+import { resolveHttpStatus } from '../lib/httpErrors.js';
+import { miSedeSettingsEnabled, readMiSedeSettings, saveMiSedeSettings } from '../lib/miSedeSettingsStore.js';
+
+export function mountSedeMiSedeSettingsRoutes(app, {
+  supabaseAdmin, pgPool, getAuthenticatedUser, fetchUserRoleRowForAuthUser,
+  qaCatalogAudience, env = process.env,
+}) {
+  function idFrom(req, res) {
+    if (!miSedeSettingsEnabled(env)) { res.status(404).json({ error: 'NOT_FOUND' }); return null; }
+    const raw = String(req.params.id ?? '');
+    const id = /^[1-9]\d*$/.test(raw) ? Number(raw) : NaN;
+    if (!Number.isSafeInteger(id)) { res.status(400).json({ error: 'SEDE_ID_INVALID' }); return null; }
+    return id;
+  }
+  function failure(res, err) {
+    const status = resolveHttpStatus(err, 503);
+    return res.status(status).json({ error: status < 500 ? (err.code || 'REQUEST_REJECTED') : 'MI_SEDE_SETTINGS_UNAVAILABLE' });
+  }
+  app.get('/api/sedes/:id/mi-sede-settings', async (req, res) => {
+    try {
+      const id = idFrom(req, res); if (id == null) return;
+      const { data: venue, error } = await supabaseAdmin.from('sedes')
+        .select('id,es_prueba,alta_estado,provisoria_hasta,tipo_sede,licencia_activa').eq('id', id).maybeSingle();
+      if (error) throw error;
+      if (!venue || !canReadQaCatalogRow(venue, await qaCatalogAudience(req), { env })) return res.status(404).json({ error: 'SEDE_NOT_FOUND' });
+      // The DTO deliberately omits the actor and timestamps: only player-visible
+      // cancellation conditions and peak prices are exposed through this GET.
+      return res.json(await readMiSedeSettings(pgPool, id));
+    } catch (err) { return failure(res, err); }
+  });
+  app.patch('/api/sedes/:id/mi-sede-settings', async (req, res) => {
+    try {
+      const id = idFrom(req, res); if (id == null) return;
+      const auth = await requireSedeAdminForId(req, res, id, { getAuthenticatedUser, fetchUserRoleRowForAuthUser });
+      if (!auth) return;
+      return res.json(await saveMiSedeSettings(pgPool, { sedeId: id, actorId: auth.user.id, patch: req.body, env }));
+    } catch (err) { return failure(res, err); }
+  });
+}

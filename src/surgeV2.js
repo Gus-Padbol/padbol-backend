@@ -306,7 +306,7 @@ export async function calculateSurgePrice(supabaseAdmin, sedeId, deporte, duraci
   const precioBase = baseResolved.precio;
   if (precioBase === 0) return { precio: 0, precio_base: 0, surge_activo: false, precio_metadata: baseResolved };
 
-  if (baseResolved.source === PRICE_SOURCES.FRANJA_PRECIO) {
+  if ([PRICE_SOURCES.FRANJA_PRECIO, PRICE_SOURCES.SEDE_PEAK].includes(baseResolved.source)) {
     return {
       precio: precioBase,
       precio_base: precioBase,

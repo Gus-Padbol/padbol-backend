@@ -30,6 +30,7 @@ import { rankingTournamentEligible } from './lib/torneos/rankingTournamentEligib
 import { readPublicReservationOccupancy } from './lib/reservasDisponibilidadPublica.js';
 import { createClasesAssertReservaSinSolape } from './lib/clases/classBookingOverlap.js';
 import { horasAnticipacionReserva } from './lib/reservaCancelacionTiming.js';
+import { assertMiSedeCancellationPolicy } from './lib/miSedeSettingsCancellation.js';
 import { confirmReservaGratuita } from './lib/reservaGratuita.js';
 import {loadPublishedNationalPoints} from './lib/torneos/nationsPublishedPointsService.js';
 import { isNationsPublicRevealed, resolveNationsReadAudience, projectNationsMatch, rejectLegacyNationsStandings, rejectConfiguredNationsDeletion } from './lib/torneos/nationsPublicAccess.js';
@@ -143,6 +144,7 @@ import { createClasesRouter } from './routes/clases.js';
 import { registerModuloClasesRoutes } from './lib/moduloClases.js';
 import { mountSedesProfileRoutes } from './routes/sedesProfile.js';
 import { mountSedeMiSedeHorarioRoutes } from './routes/sedeMiSedeHorario.js';
+import { mountSedeMiSedeSettingsRoutes } from './routes/sedeMiSedeSettings.js';
 import { mountSedeContractsRoutes } from './routes/sedeContracts.js';
 import { createSedeContractPrivateStorage } from './lib/sedeContractPrivateStorage.js';
 import { mountSurgeRoutes } from './routes/surge.js';
@@ -1243,6 +1245,14 @@ mountSedesProfileRoutes(app, {
   getAuthenticatedUser,
   fetchUserRoleRowForAuthUser,
   legacySuperAdminEmails: LEGACY_SUPER_ADMIN_EMAILS_API,
+});
+
+mountSedeMiSedeSettingsRoutes(app, {
+  supabaseAdmin,
+  pgPool,
+  getAuthenticatedUser,
+  fetchUserRoleRowForAuthUser,
+  qaCatalogAudience,
 });
 
 mountSedeMiSedeHorarioRoutes(app, {
@@ -3189,6 +3199,7 @@ app.post('/api/cancelar-reserva', reservasWriteRateLimit, async (req, res) => {
     if (sedeTimingError) throw sedeTimingError;
     const horaInicio = reservaHoraInicioFromRow(reserva);
     const horasHasta = horasAnticipacionReserva(reserva, { timezone: sedeTiming?.timezone });
+    await assertMiSedeCancellationPolicy({ user, reserva, hoursUntilStart: horasHasta, supabaseAdmin, fetchUserRoleRowForAuthUser, pgPool });
     const eligibleForCredit = horasHasta > 24;
 
     const reservaEmail = reserva.email
