@@ -161,6 +161,9 @@ import { createClasesRouter } from './routes/clases.js';
 import { registerModuloClasesRoutes } from './lib/moduloClases.js';
 import { mountSedesProfileRoutes } from './routes/sedesProfile.js';
 import {createSedeCoverBodyGate,mountSedeCoverQa} from './routes/sedeCoverQa.js';
+import {createQaClubReservaActionsStore} from './lib/clubReservaActionsQa.js';
+import {mountClubReservaActionsQaRoutes} from './routes/clubReservaActionsQa.js';
+import {mountClubReservaManualQa} from './routes/clubReservaManualQa.js';
 import { mountSedeMiSedeHorarioRoutes } from './routes/sedeMiSedeHorario.js';
 import { mountSedeMiSedeSettingsRoutes } from './routes/sedeMiSedeSettings.js';
 import { mountSedeContractsRoutes } from './routes/sedeContracts.js';
@@ -1245,6 +1248,8 @@ mountQaTournamentCalendarRoutes(app,{store:qaTournamentCalendarStore,runtime,get
 app.use('/api/torneos/:torneoId', createTournamentReadVisibility({db:supabaseAdmin,getAudience:qaCatalogAudience,onError:sendHttpError}));
 
 const qaSedeCover=mountSedeCoverQa(app,{pool:pgPool,storage:supabaseAdmin.storage,runtime,getAuthenticatedUser,fetchUserRoleRowForAuthUser});
+mountClubReservaManualQa(app,{pool:pgPool,db:supabaseAdmin,runtime,getAuthenticatedUser,fetchUserRoleRowForAuthUser});
+mountClubReservaActionsQaRoutes(app,{store:createQaClubReservaActionsStore({pool:pgPool,runtime}),getAuthenticatedUser});
 
 // GET sedes
 app.get('/api/sedes', async (req, res) => {
