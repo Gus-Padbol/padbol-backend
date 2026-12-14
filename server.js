@@ -1,3 +1,4 @@
+import {createQaAgendaRead} from './lib/qaAgendaRead.js';
 import {readQaManualPaymentChoice,withQaManualBooking} from './lib/miSedeManualPayments.js';
 import {createQaRegistrationWindowService,createQaRegistrationAfterCreate,registrationWindowHttpError} from './lib/torneos/qaRegistrationWindow.js';
 import {createQaLightningAfterCreate} from './lib/torneos/qaLightningPreparation.js';
@@ -1702,6 +1703,8 @@ mountReservaQrRoutes(app, {
 });
 
 // GET reservas — JWT; super_admin todas, admin_club su sede, jugador solo las propias
+const qaAgendaRead=createQaAgendaRead({pool:pgPool,runtime,env:process.env,fetchUserRoleRowForAuthUser});
+
 app.get('/api/reservas', async (req, res) => {
   try {
     const user = await requireAuthenticatedUser(req, res, getAuthenticatedUser);
@@ -1732,7 +1735,8 @@ app.get('/api/reservas', async (req, res) => {
 
     const { data, error } = await query;
     if (error) throw reservaBalonSchemaError(error)||error;
-    res.json((data || []).map((row) => mapReservaListDto(row, { isAdmin })));
+    const rows=(data||[]).map(row=>mapReservaListDto(row,{isAdmin}));
+    res.json(isAdmin&&req.query.incluir_agenda==='1'&&qaAgendaRead?await qaAgendaRead.enrich(rows):rows);
   } catch (err) {
     sendHttpError(res, err);
   }
@@ -3267,7 +3271,7 @@ app.post('/api/cancelar-reserva', reservasWriteRateLimit, async (req, res) => {
     // Mark as cancelled
     const { data: cancelled, error: updateErr } = await supabaseAdmin
       .from('reservas')
-      .update({ estado: 'cancelada' })
+      .update({ estado: 'cancelada',...(qaAgendaRead?await qaAgendaRead.cancellationPatch({user,reserva,hoursUntilStart:horasHasta}):{}) })
       .eq('id', reservaId)
       .or('estado.is.null,estado.neq.cancelada')
       .select('id')
