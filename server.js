@@ -1,3 +1,4 @@
+import {mountSedeInstructorRequestsQa} from './routes/sedeInstructorRequestsQa.js';
 import {initializeQaCommercialCore} from './lib/crmCommercialQaBootstrap.js';
 import {createQaFipaEnrollmentMiddleware} from './lib/torneos/qaFipaEnrollment.js';
 import {createQaFipaGate} from './lib/torneos/qaFipaGate.js';
@@ -915,6 +916,7 @@ registerWhatsappMediaAccessRoute(app, { crmAdminService, supabaseAdmin, authUser
 registerProspectRoutes(app, { db:supabaseAdmin, pool:pgPool, authUserFromBearer, resolveTrustedSuperadmin:createCommercialSuperadminResolver(supabaseAdmin) });
 mountCrmCompetitionRequestsQa(app,{pool:pgPool,db:supabaseAdmin,runtime,authUserFromBearer,resolveTrustedSuperadmin:createCommercialSuperadminResolver(supabaseAdmin)});
 mountSedeCompetitionRequestsQa(app,{pool:pgPool,runtime,getAuthenticatedUser,fetchUserRoleRowForAuthUser,legacySuperAdminEmails:LEGACY_SUPER_ADMIN_EMAILS_API});
+mountSedeInstructorRequestsQa(app,{pool:pgPool,runtime,getAuthenticatedUser,fetchUserRoleRowForAuthUser});
 registerCrmSpaceAdminRoutes(app, { db:supabaseAdmin, pool:pgPool, authUserFromBearer, resolveTrustedSuperadmin:createCommercialSuperadminResolver(supabaseAdmin) });
 registerCrmSpaceTicketRoutes(app, { db:supabaseAdmin, pool:pgPool, authUserFromBearer, resolveTrustedSuperadmin:createCommercialSuperadminResolver(supabaseAdmin) });
 registerAcademyPaymentRoutes(app,{db:supabaseAdmin,inboundSecret:process.env.CRM_INBOUND_FORM_SECRET || process.env.CRM_INBOUND_EMAIL_SECRET || '',authUserFromBearer});
