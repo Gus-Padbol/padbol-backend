@@ -204,26 +204,40 @@ test('keyed direct alta: durable replay, cancel, concurrency and fail-closed bou
    assert.equal(kept.rows[0].state, 'prepared');
    await pool.query("update public.user_roles set role='super_admin', alcance='global' where user_id=$1", [A]);
 
-   // 7) concurrent same key/digest: one seat, same id, observed PG lock wait.
+   // 7) concurrent same key/digest: hold a real operation row lock until
+   // pg_stat_activity proves a contender waited. A timed sleep could finish
+   // before observation, or leave the second request at an earlier advisory lock.
    await reset();
-   await pool.query(`create or replace function public.qa056_slow_seat() returns trigger language plpgsql as $$begin if new.nombre like 'Slow %' then perform pg_sleep(0.6); end if; return new; end$$;
-     create trigger qa056_slow_seat before insert on public.sedes for each row execute function public.qa056_slow_seat();`);
    authMode = 'existing';
    const concurrentBody = body({operation_key: KEY1, nombre: 'Slow Concurrent'});
+   const gateConcurrent = holdAuth();
    const p1 = call(base, 'POST', '/api/admin/sedes-directa', 'A', concurrentBody);
-   const p2 = call(base, 'POST', '/api/admin/sedes-directa', 'A', concurrentBody);
-   let observedWait = false;
-   for (let i = 0; i < 300; i += 1) {
-     const waiting = (await pool.query("select count(*)::int n from pg_stat_activity where wait_event_type='Lock' and state='active' and query ilike '%sede_direct_operations%'")).rows[0].n;
-     if (waiting > 0) { observedWait = true; break; }
-     await new Promise((resolve) => setTimeout(resolve, 10));
+   await gateConcurrent.wait; // The operation was durably prepared before Auth.
+   const rowHolder = await racePool.connect();
+   let concurrentResults, observedWait = false;
+   try {
+     await rowHolder.query('begin');
+     const held = await rowHolder.query('select actor_id from public.sede_direct_operations where actor_id=$1 and operation_key=$2 for update', [A, KEY1]);
+     assert.equal(held.rowCount, 1);
+     gateConcurrent.release();
+     const p2 = call(base, 'POST', '/api/admin/sedes-directa', 'A', concurrentBody);
+     for (let i = 0; i < 300; i += 1) {
+       const waiting = await pool.query("select pid from pg_stat_activity where wait_event_type='Lock' and state='active' and query ilike '%sede_direct_operations%' and $1=any(pg_blocking_pids(pid))", [rowHolder.processID]);
+       if (waiting.rowCount) { observedWait = true; break; }
+       await new Promise(resolve => setTimeout(resolve, 10));
+     }
+     await rowHolder.query('commit');
+     concurrentResults = await Promise.all([p1, p2]);
+   } finally {
+     gateConcurrent.release();
+     await rowHolder.query('rollback');
+     rowHolder.release();
    }
-   const [c1, c2] = await Promise.all([p1, p2]);
+   const [c1, c2] = concurrentResults;
    assert.equal(c1.status, 200, JSON.stringify(c1.body)); assert.equal(c2.status, 200, JSON.stringify(c2.body));
    assert.equal(c1.body.sede_id, c2.body.sede_id);
    assert.equal(await sedes('Slow Concurrent'), 1);
    assert.equal(observedWait, true, 'observed real PG row-lock wait');
-   await pool.query('drop trigger qa056_slow_seat on public.sedes; drop function public.qa056_slow_seat();');
 
    // 8) pool unavailable / schema unavailable: typed 503 before Auth.
    await reset();
