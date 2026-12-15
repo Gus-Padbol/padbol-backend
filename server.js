@@ -1,3 +1,6 @@
+import {qaGuardRequired as qaCheckinLegacyDisabled} from './lib/sedeQaRuntimeGuard.js';
+import {createQaReservaCheckinStore} from './lib/reservaCheckinQa.js';
+import {mountReservaCheckinQaRoutes} from './routes/reservaCheckinQa.js';
 import {createQaAgendaRead} from './lib/qaAgendaRead.js';
 import {readQaManualPaymentChoice,withQaManualBooking} from './lib/miSedeManualPayments.js';
 import {createQaRegistrationWindowService,createQaRegistrationAfterCreate,registrationWindowHttpError} from './lib/torneos/qaRegistrationWindow.js';
@@ -1693,6 +1696,8 @@ app.post('/api/reservas/:id/confirmar', async (req, res) => {
     code: 'CONFIRMAR_DISABLED_USE_MP_WEBHOOK',
   });
 });
+
+mountReservaCheckinQaRoutes(app,{store:createQaReservaCheckinStore({pool:pgPool,runtime}),getAuthenticatedUser});
 
 mountReservaQrRoutes(app, {
   pgPool,
@@ -5179,6 +5184,7 @@ const checkinRouter = express.Router();
 // POST /api/checkin/verificar — Verify QR and mark reservation check-in
 checkinRouter.post('/verificar', async (req, res) => {
   try {
+    if(qaCheckinLegacyDisabled(runtime,process.env))return res.status(410).json({code:'CHECKIN_QA_LEGACY_DISABLED'});
     const { user, status, error: authError } = await getAuthenticatedUser(req);
     if (!user) {
       return res.status(status).json({ error: authError });
