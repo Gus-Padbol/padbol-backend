@@ -1,3 +1,4 @@
+import {playerScoreboardPolicyRequired,readPlayerScoreboardPolicyQa,upsertPlayerScoreboardConfigQa} from '../lib/playerScoreboardPolicyQa.js';
 import {releasePreparedReservaScoreboard,releaseCompletedReservaScoreboard} from '../lib/reservaScoreboardPreparedRelease.js';
 import {assertReservaScoreboardDue} from '../lib/reservaScoreboardTime.js';
 export const COLORES = Object.freeze(['#4f7cff','#ff4d4d','#2fc58a','#f5c24b','#9b7bff','#f97a3d','#e8e8ea','#5b5b63']);
@@ -50,7 +51,7 @@ export function normalizarConfigReserva(raw) {
 const json = (res, status, body) => res.status(status).json(body);
 const noStore = res => { res.set?.('Cache-Control', 'no-store'); };
 
-export function mountReservaScoreboardConfigRoutes({ app, getAuthenticatedUser, supabaseAdmin, resolveAdminRole, pool, now = () => new Date() } = {}) {
+export function mountReservaScoreboardConfigRoutes({ app, getAuthenticatedUser, supabaseAdmin, resolveAdminRole, pool, now = () => new Date(), env = process.env } = {}) {
   if (!app || typeof getAuthenticatedUser !== 'function' || !supabaseAdmin) throw new TypeError('dependencias requeridas');
   const adminFor = async (user, sedeId) => {
     if (typeof resolveAdminRole !== 'function') return false;
@@ -89,6 +90,11 @@ export function mountReservaScoreboardConfigRoutes({ app, getAuthenticatedUser, 
       return { display_name: displayName };
     } catch { return null; }
   };
+  const policyProjection=async sedeId=>{
+    if(!playerScoreboardPolicyRequired(env))return {};
+    try{const policy=await readPlayerScoreboardPolicyQa(pool,sedeId,{env});return {player_configuration_enabled:policy.enabled,player_configuration_policy_available:true};}
+    catch{return {player_configuration_enabled:false,player_configuration_policy_available:false};}
+  };
   const fallback = () => ({ version: 1, fallback_ab: true, equipos: [{ nombre: 'Equipo A', jugadores: ['Jugador 1', 'Jugador 2'], color: COLORES[0] }, { nombre: 'Equipo B', jugadores: ['Jugador 1', 'Jugador 2'], color: COLORES[1] }], reglas: { sets: 3, games: 6, dif2: true, tb: true, third: 'stb' } });
 
   app.get('/api/reservas/:id/scoreboard-config', async (req, res) => {
@@ -104,9 +110,10 @@ export function mountReservaScoreboardConfigRoutes({ app, getAuthenticatedUser, 
       const admin = !owner && await adminFor(auth.user, reserva.sede_id);
       if (!owner && !admin) return json(res, 404, { error: 'No encontrada' });
       const row = await loadConfig(id);
-      if (!row) return json(res, 200, { reserva_id: id, config: fallback(), revision: 0, fallback_ab: true, frozen: false, opened_scoreboard_id: null, configured_by: null });
+      const policy=await policyProjection(reserva.sede_id);
+      if (!row) return json(res, 200, { ...policy, reserva_id: id, config: fallback(), revision: 0, fallback_ab: true, frozen: false, opened_scoreboard_id: null, configured_by: null });
       const configured_by = await configuredBy(row, reserva);
-      return json(res, 200, { reserva_id: id, config: row.config, revision: row.revision, owner_user_id: row.owner_user_id, fallback_ab: row.fallback_ab, frozen: Boolean(row.frozen_at || row.opened_scoreboard_id), opened_scoreboard_id: row.opened_scoreboard_id || null, configured_by });
+      return json(res, 200, { ...policy, reserva_id: id, config: row.config, revision: row.revision, owner_user_id: row.owner_user_id, fallback_ab: row.fallback_ab, frozen: Boolean(row.frozen_at || row.opened_scoreboard_id), opened_scoreboard_id: row.opened_scoreboard_id || null, configured_by });
     } catch { return json(res, 503, { error: 'No disponible' }); }
   });
 
@@ -123,7 +130,9 @@ export function mountReservaScoreboardConfigRoutes({ app, getAuthenticatedUser, 
       if (!body || Object.keys(body).some(k => !['config', 'expected_revision'].includes(k))) return json(res, 400, { error: 'Solicitud inválida' });
       if (!Number.isSafeInteger(body.expected_revision) || body.expected_revision < 0) return json(res, 400, { error: 'expected_revision inválido' });
       const config = normalizarConfigReserva(body.config);
-      const { data, error } = await supabaseAdmin.rpc('reserva_scoreboard_config_upsert', { p_reserva_id: id, p_owner_user_id: auth.user.id, p_config: config, p_expected_revision: body.expected_revision });
+      const {data,error}=playerScoreboardPolicyRequired(env)
+        ? {data:await upsertPlayerScoreboardConfigQa(pool,{reservaId:id,ownerId:auth.user.id,config,expectedRevision:body.expected_revision,env}),error:null}
+        : await supabaseAdmin.rpc('reserva_scoreboard_config_upsert', { p_reserva_id: id, p_owner_user_id: auth.user.id, p_config: config, p_expected_revision: body.expected_revision });
       if (error) throw error;
       if (data?.status === 'not_found') return json(res, 404, { error: 'No encontrada' });
       if (data?.status === 'conflict') return json(res, 409, { error: 'Revisión desactualizada', revision: data.revision });
@@ -132,7 +141,7 @@ export function mountReservaScoreboardConfigRoutes({ app, getAuthenticatedUser, 
       if (data?.status !== 'ok') return json(res, 503, { error: 'No disponible' });
       return json(res, 200, { ...data, reserva_id: id });
     } catch (error) {
-      if (error?.status) return json(res, error.status, { error: error.code || 'Solicitud inválida' });
+      if (error?.status) return json(res, error.status, { error: error.code || 'Solicitud inválida', ...(error.code==='PLAYER_SCOREBOARD_DISABLED'?{code:error.code}:{}) });
       return json(res, 503, { error: 'No disponible' });
     }
   });

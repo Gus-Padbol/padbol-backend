@@ -37,7 +37,7 @@ export function mountSedeMiSedeSettingsRoutes(app, {
       const id = idFrom(req, res); if (id == null) return;
       const auth = await requireSedeAdminForId(req, res, id, { getAuthenticatedUser, fetchUserRoleRowForAuthUser });
       if (!auth) return;
-      const manual=Object.hasOwn(req.body||{},'cobros_en_sede');
+      const manual=Object.hasOwn(req.body||{},'cobros_en_sede')||Object.hasOwn(req.body||{},'scoreboard_jugador_permitido');
       if(manual)assertQaRuntime(backendRuntime(env),env);
       return res.json(await saveMiSedeSettings(manual?createQaGuardedPool(pgPool,{runtime:backendRuntime(env),env}):pgPool, { sedeId: id, actorId: auth.user.id, patch: req.body, env }));
     } catch (err) { return failure(res, err); }
