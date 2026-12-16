@@ -1,3 +1,5 @@
+import {releasePreparedReservaScoreboard} from '../lib/reservaScoreboardPreparedRelease.js';
+import {assertReservaScoreboardDue} from '../lib/reservaScoreboardTime.js';
 export const COLORES = Object.freeze(['#4f7cff','#ff4d4d','#2fc58a','#f5c24b','#9b7bff','#f97a3d','#e8e8ea','#5b5b63']);
 const TEAM_KEYS = new Set(['nombre','jugadores','color']);
 const RULE_KEYS = new Set(['sets','games','dif2','tb','third']);
@@ -48,7 +50,7 @@ export function normalizarConfigReserva(raw) {
 const json = (res, status, body) => res.status(status).json(body);
 const noStore = res => { res.set?.('Cache-Control', 'no-store'); };
 
-export function mountReservaScoreboardConfigRoutes({ app, getAuthenticatedUser, supabaseAdmin, resolveAdminRole } = {}) {
+export function mountReservaScoreboardConfigRoutes({ app, getAuthenticatedUser, supabaseAdmin, resolveAdminRole, pool, now = () => new Date() } = {}) {
   if (!app || typeof getAuthenticatedUser !== 'function' || !supabaseAdmin) throw new TypeError('dependencias requeridas');
   const adminFor = async (user, sedeId) => {
     if (typeof resolveAdminRole !== 'function') return false;
@@ -135,6 +137,17 @@ export function mountReservaScoreboardConfigRoutes({ app, getAuthenticatedUser, 
     }
   });
 
+  app.post('/api/reservas/:id/scoreboard-release-prepared',async(req,res)=>{
+    noStore(res);
+    try{
+      const auth=await getAuthenticatedUser(req);if(!auth?.user)return json(res,401,{error:'No autorizado'});
+      const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1)return json(res,404,{error:'No encontrada'});
+      const row=await loadReserva(id);if(!row||!await adminFor(auth.user,row.sede_id))return json(res,404,{error:'No encontrada'});
+      const body=req.body;if(!body||Object.keys(body).some(k=>k!=='expected_revision')||!Number.isSafeInteger(body.expected_revision)||body.expected_revision<0)return json(res,400,{error:'Solicitud inválida'});
+      return json(res,200,await releasePreparedReservaScoreboard(pool,{reservaId:id,actorId:auth.user.id,expectedRevision:body.expected_revision}));
+    }catch(e){return json(res,e.status||503,{error:e.status?e.message:'No disponible'});}
+  });
+
   app.post('/api/reservas/:id/scoreboard-open', async (req, res) => {
     noStore(res);
     try {
@@ -147,6 +160,7 @@ export function mountReservaScoreboardConfigRoutes({ app, getAuthenticatedUser, 
       if (!await adminFor(auth.user, reserva.sede_id)) return json(res, 404, { error: 'No encontrada' });
       const expected = req.body?.expected_revision;
       if (!Number.isSafeInteger(expected) || expected < 0) return json(res, 400, { error: 'expected_revision inválido' });
+      await assertReservaScoreboardDue(supabaseAdmin,reserva,{reservation:true,now:now()});
       const { data, error } = await supabaseAdmin.rpc('reserva_scoreboard_open', { p_reserva_id: id, p_actor_user_id: auth.user.id, p_expected_revision: expected });
       if (error) throw error;
       if (data?.status === 'not_found') return json(res, 404, { error: 'No encontrada' });
@@ -155,6 +169,6 @@ export function mountReservaScoreboardConfigRoutes({ app, getAuthenticatedUser, 
       if (data?.status === 'already_opened' || data?.status === 'legacy_frozen') return json(res, 200, data);
       if (data?.status !== 'opened') return json(res, 503, { error: 'No disponible' });
       return json(res, 201, data);
-    } catch { return json(res, 503, { error: 'No disponible' }); }
+    } catch (error) { return json(res,error?.status||503,{error:error?.status?error.message:'No disponible',...(error?.code?{code:error.code}:{})}); }
   });
 }

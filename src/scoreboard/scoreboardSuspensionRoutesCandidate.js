@@ -1,3 +1,4 @@
+import {assertReservaScoreboardDue} from '../../lib/reservaScoreboardTime.js';
 // Isolated candidate. Do not mount until the occupancy migration and every
 // writer have been reviewed and tested together in the target environment.
 const ACTION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -29,6 +30,7 @@ export function installScoreboardSuspensionRoutesCandidate(app, {
             args.p_reason = reason.trim();
           }
           if (action === 'resume') {
+            await assertReservaScoreboardDue(db,marker);
             const court = req.body?.court_id; const duration = req.body?.duration_minutes;
             if (!Number.isSafeInteger(court) || court <= 0 || !Number.isInteger(duration) || duration < 1 || duration > 1440) {
               return res.status(400).json({ error: 'Elegí una cancha y una duración válida.' });
@@ -55,7 +57,7 @@ export function installScoreboardSuspensionRoutesCandidate(app, {
         }
         return res.json({ ...(await presentPartido(safe)), transition_receipt: { action_id: actionId, action: mutation, status: data.status } });
       } catch (error) {
-        return res.status(error?.status === 403 ? 403 : 500).json({ error: error?.status === 403 ? 'No autorizado' : 'No se pudo confirmar el marcador.' });
+        return res.status([403,409,503].includes(error?.status)?error.status:500).json({ error: error?.status === 403 ? 'No autorizado' : error?.code ? error.message : 'No se pudo confirmar el marcador.',...(error?.code?{code:error.code}:{}) });
       }
     });
   }

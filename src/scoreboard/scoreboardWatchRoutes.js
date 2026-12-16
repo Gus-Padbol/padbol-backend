@@ -1,3 +1,4 @@
+import {assertReservaScoreboardDue} from '../../lib/reservaScoreboardTime.js';
 import { hydrateCasualPolicy, commitWatchMutation } from './casualPolicyHydration.js';
 import { createWatchSession, claimWatchSession, resolveWatchSession, revokeWatchSession } from './scoreboardWatchSessionService.js';
 import { parseWatchAction, parseAtomicActionResult, toAtomicState } from './scoreboardWatchAction.js';
@@ -68,7 +69,7 @@ export function installScoreboardWatchRoutes(app, { db, boardColumns, authentica
     }
     else if(action.command==='saque') cambiarSaque(row);
     else if(action.command==='tiebreak') iniciarTiebreak(row);
-    else if(action.accion==='start') startCronometro(row);
+    else if(action.accion==='start') {await assertReservaScoreboardDue(db,row);startCronometro(row);}
     else if(action.accion==='pause') pauseCronometro(row);
     else resetPartidoCompleto(row);
     const {data,error}=await commitWatchMutation(db,row,{p_session_id:session.id,p_action_id:action.action_id,p_device_id:action.device_id,p_expected_revision:action.expected_revision,p_expected_updated_at:updatedAt,p_next:toAtomicState(row),p_kind:kind,p_history:history,p_history_id:historyId});

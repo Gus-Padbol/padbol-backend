@@ -1684,6 +1684,7 @@ app.post('/api/reservas', reservasWriteRateLimit, crearReservaHandler({
 
 if (casualScoringPolicyEnabled) mountReservaScoreboardConfigRoutes({
   app,
+  pool: pgPool,
   getAuthenticatedUser,
   supabaseAdmin,
   resolveAdminRole: user => resolveAuthRoleForUser(user, { fetchUserRoleRowForAuthUser }),

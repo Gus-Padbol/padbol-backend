@@ -1,3 +1,4 @@
+import {assertReservaScoreboardDue} from '../lib/reservaScoreboardTime.js';
 import {mountScoreboardScreenConfig} from './scoreboardScreenConfig.js';
 import {mountScoreboardFreeMatches} from './scoreboardFreeMatches.js';
 import {pickScoreboardPresentationPatch} from '../src/scoreboard/scoreboardPresentationPatch.js';
@@ -603,6 +604,7 @@ export function mountScoreboardRoutes(app, {
     assertScoreboardMutable(partido);
     const expectedUpdatedAt = partido.updated_at;
     if (accion === 'start') {
+      await assertReservaScoreboardDue(supabaseAdmin,partido);
       startCronometro(partido);
     } else if (accion === 'pause') {
       pauseCronometro(partido);
@@ -876,6 +878,7 @@ export function mountScoreboardRoutes(app, {
         if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
           return res.status(400).json({ error: 'expected_revision inválido' });
         }
+        await assertReservaScoreboardDue(supabaseAdmin,{reserva_id:links.reserva_id,sede_id:sid});
         const opened = await supabaseAdmin.rpc('reserva_scoreboard_open', {
           p_reserva_id: links.reserva_id,
           p_actor_user_id: user.id,
