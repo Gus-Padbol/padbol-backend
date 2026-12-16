@@ -1,4 +1,4 @@
-import {releasePreparedReservaScoreboard} from '../lib/reservaScoreboardPreparedRelease.js';
+import {releasePreparedReservaScoreboard,releaseCompletedReservaScoreboard} from '../lib/reservaScoreboardPreparedRelease.js';
 import {assertReservaScoreboardDue} from '../lib/reservaScoreboardTime.js';
 export const COLORES = Object.freeze(['#4f7cff','#ff4d4d','#2fc58a','#f5c24b','#9b7bff','#f97a3d','#e8e8ea','#5b5b63']);
 const TEAM_KEYS = new Set(['nombre','jugadores','color']);
@@ -135,6 +135,18 @@ export function mountReservaScoreboardConfigRoutes({ app, getAuthenticatedUser, 
       if (error?.status) return json(res, error.status, { error: error.code || 'Solicitud inválida' });
       return json(res, 503, { error: 'No disponible' });
     }
+  });
+
+  app.post('/api/reservas/:id/scoreboard-release-completed',async(req,res)=>{
+    noStore(res);
+    try{
+      const auth=await getAuthenticatedUser(req);if(!auth?.user)return json(res,401,{error:'No autorizado'});
+      const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1)return json(res,404,{error:'No encontrada'});
+      const r=await loadReserva(id);if(!r||!await adminFor(auth.user,r.sede_id))return json(res,404,{error:'No encontrada'});
+      const b=req.body;
+      if(!b||Object.keys(b).some(k=>!['scoreboard_id','expected_updated_at'].includes(k))||!/^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(b.scoreboard_id||'')||typeof b.expected_updated_at!=='string'||!Number.isFinite(Date.parse(b.expected_updated_at)))return json(res,400,{error:'Solicitud inválida'});
+      return json(res,200,await releaseCompletedReservaScoreboard(pool,{reservaId:id,actorId:auth.user.id,scoreboardId:b.scoreboard_id,expectedUpdatedAt:b.expected_updated_at}));
+    }catch(e){return json(res,[403,404,409].includes(e?.status)?e.status:503,{error:e?.status?e.message:'No disponible'});}
   });
 
   app.post('/api/reservas/:id/scoreboard-release-prepared',async(req,res)=>{
