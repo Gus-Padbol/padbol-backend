@@ -1,3 +1,4 @@
+import {mountQaInscriptionCreateRoutes} from './routes/qaInscriptionCreate.js';
 import { decoratePlayerTournamentPresentation } from './lib/torneos/playerTournamentPresentation.js';
 import {readOwnTournamentCatalogIds} from './lib/torneos/playerOwnedTournamentCatalog.js';
 import {mountTeamCancellationQaRoutes} from './routes/teamCancellationQa.js';
@@ -1258,6 +1259,7 @@ const qaRegistrationAfterCreate=createQaRegistrationAfterCreate({runtime});
 const qaTournamentCalendarStore=createQaTournamentCalendarStore({pool:pgPool,runtime,afterCreate:async(client,context)=>{await qaLightningAfterCreate(client,context);await qaRegistrationAfterCreate(client,context);await persistPromotionAfterCreate(client,context);}});
 mountQaLightningRoutes(app,{pool:pgPool,runtime,getAuthenticatedUser});
 mountTeamCancellationQaRoutes(app,{pool:pgPool,runtime,getAuthenticatedUser,assertTournamentVisible:createTournamentVisibilityAssertion({db:supabaseAdmin,getAudience:qaCatalogAudience,requireQa:true}),env:process.env});
+mountQaInscriptionCreateRoutes(app, { pool: pgPool, runtime, getAuthenticatedUser, assertTournamentVisible: createTournamentVisibilityAssertion({ db: supabaseAdmin, getAudience: qaCatalogAudience }), assertQaTournamentWritable: createTournamentVisibilityAssertion({ db: supabaseAdmin, getAudience: qaCatalogAudience, requireQa: true }), env: process.env });
 mountPlayerOwnEnrollmentRoutes(app,{pool:pgPool,runtime,getAuthenticatedUser,assertTournamentVisible:createTournamentVisibilityAssertion({db:supabaseAdmin,getAudience:qaCatalogAudience}),assertQaTournamentWritable:createTournamentVisibilityAssertion({db:supabaseAdmin,getAudience:qaCatalogAudience,requireQa:true}),env:process.env});
 mountQaTeamJoinRoutes(app,{pool:pgPool,runtime,getAuthenticatedUser,assertTournamentVisible:createTournamentVisibilityAssertion({db:supabaseAdmin,getAudience:qaCatalogAudience}),env:process.env});
 mountPlayerLightningPlaceQaRoutes(app,{pool:pgPool,runtime,getAuthenticatedUser,assertTournamentVisible:createTournamentVisibilityAssertion({db:supabaseAdmin,getAudience:qaCatalogAudience}),env:process.env});
