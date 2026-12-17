@@ -1,3 +1,4 @@
+import {readOwnTournamentCatalogIds} from './lib/torneos/playerOwnedTournamentCatalog.js';
 import {mountTeamCancellationQaRoutes} from './routes/teamCancellationQa.js';
 import {mountPlayerOwnEnrollmentRoutes} from './routes/playerOwnEnrollment.js';
 import {mountQaTeamJoinRoutes} from './routes/qaTeamJoin.js';
@@ -2290,6 +2291,7 @@ app.get('/api/torneos/mis-inscripciones', async (req, res) => {
           id,
           nombre,
           sede_id,
+          es_prueba,
           fecha_inicio,
           fecha_fin,
           tipo_torneo,
@@ -2304,7 +2306,19 @@ app.get('/api/torneos/mis-inscripciones', async (req, res) => {
 
     if (error) throw error;
 
-    res.json((data || []).map(mapMisInscripcionRow));
+    const audience=await qaCatalogAudience(req);
+    const legacy=(data||[]).filter(row=>row.torneos&&canReadQaCatalogRow(row.torneos,audience)).map(mapMisInscripcionRow);
+    const ownIds=await readOwnTournamentCatalogIds(pgPool,user);
+    let ownRows=[];
+    if(ownIds.length){
+      const owned=await supabaseAdmin.from('torneos').select(`${TORNEO_PUBLIC_SELECT},es_prueba`).in('id',ownIds);
+      if(owned.error)throw owned.error;
+      ownRows=(owned.data||[]).filter(row=>canReadQaCatalogRow(row,audience)).map(mapTorneoPublicRow);
+    }
+    const combined=new Map(legacy.map(row=>[Number(row.id),row]));
+    for(const row of ownRows)combined.set(Number(row.id),row);
+    const summaries=await decorateTournamentCardSummaries([...combined.values()],{pool:pgPool});
+    res.json(qaRegistrationWindowService?await qaRegistrationWindowService.decorate(summaries):summaries);
   } catch (err) {
     console.error('❌ Error GET /api/torneos/mis-inscripciones:', err.message);
     sendHttpError(res, err);
