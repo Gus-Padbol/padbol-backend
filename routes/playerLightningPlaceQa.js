@@ -6,8 +6,9 @@ import {createPlayerLightningPlaceStore,normalizePlayerLightningPlaceRequest} fr
  * composition root; it never creates an alternate waitlist or a fake success.
  * Auth actor comes from getAuthenticatedUser, never from the body.
  */
-export function mountPlayerLightningPlaceQaRoutes(app,{pool,runtime,getAuthenticatedUser,env=process.env,store:injectedStore=null}){
+export function mountPlayerLightningPlaceQaRoutes(app,{pool,runtime,getAuthenticatedUser,assertTournamentVisible,env=process.env,store:injectedStore=null}){
  if(!qaGuardRequired(runtime,env))return false;
+ if(typeof assertTournamentVisible!=='function')throw new Error('Tournament visibility assertion required');
  const store=injectedStore||createPlayerLightningPlaceStore(createQaGuardedPool(pool,{runtime,env}));
  const handle=(method)=>async(req,res)=>{
   res.set?.('Cache-Control','no-store');
@@ -17,6 +18,7 @@ export function mountPlayerLightningPlaceQaRoutes(app,{pool,runtime,getAuthentic
    if(!auth?.user?.id)return res.status(401).json({ok:false,code:'AUTH_REQUIRED'});
    const id=Number(req.params.id);
    if(!Number.isSafeInteger(id)||id<=0)return res.status(400).json({ok:false,code:'LIGHTNING_TOURNAMENT_INVALID'});
+   await assertTournamentVisible(req,id);
    if(method==='read')return res.json(await store.read({actorId:auth.user.id,torneoId:id}));
    const body=normalizePlayerLightningPlaceRequest(req.body);
    if(method==='reserve')return res.json(await store.reserve({actorId:auth.user.id,torneoId:id,body}));
