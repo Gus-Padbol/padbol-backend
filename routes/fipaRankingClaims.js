@@ -15,6 +15,11 @@ export function mountFipaRankingClaimRoutes(app,{pgPool,getAuthenticatedUser,fet
   const source=await loadSource();const player=source.players.find(p=>p.source_key===req.body?.source_key);if(!player)throw claimError('Jugador no encontrado en el ranking oficial.',404);
   const row=await store.request(player,user,req.body?.identidad_confirmada);res.status(201).json({solicitud:(await withPlayers([row]))[0]});
  }));
+ app.post('/api/fipa/solicitudes/:id/cancelar',run(async(req,res)=>{
+  const user=await requireAuthenticatedUser(req,res,getAuthenticatedUser);if(!user)return;
+  const result=await store.cancelOwn(req.params.id,user);
+  res.json({ok:true,idempotent:result.idempotent,solicitud:result.solicitud});
+ }));
  app.get('/api/admin/fipa/solicitudes',run(async(req,res)=>{
   if(!await operator(req,res))return;res.json({solicitudes:await withPlayers(await store.requests())});
  }));

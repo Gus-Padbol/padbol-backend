@@ -12,7 +12,7 @@ test('token inválido y aceptación sin sesión no cambian identidad ni puntos',
 });});
 test('autoservicio requiere sesión y la aprobación exige rol de coordinación persistido',async()=>{
  await server(null,async(base,queries)=>{
-  for(const [path,method] of [['/api/fipa/solicitudes','GET'],['/api/fipa/solicitudes','POST'],['/api/admin/fipa/solicitudes','GET'],['/api/admin/fipa/solicitudes/11111111-1111-4111-8111-111111111111/resolver','POST']])assert.equal((await fetch(base+path,{method,headers:{'Content-Type':'application/json'},...(method==='POST'?{body:'{}'}:{})})).status,401);
+  for(const [path,method] of [['/api/fipa/solicitudes','GET'],['/api/fipa/solicitudes','POST'],['/api/fipa/solicitudes/11111111-1111-4111-8111-111111111111/cancelar','POST'],['/api/admin/fipa/solicitudes','GET'],['/api/admin/fipa/solicitudes/11111111-1111-4111-8111-111111111111/resolver','POST']])assert.equal((await fetch(base+path,{method,headers:{'Content-Type':'application/json'},...(method==='POST'?{body:'{}'}:{})})).status,401);
   assert.equal(queries.length,0);
  });
  await server({id:'actor',email:'jpgarcia1710@gmail.com'},async(base)=>{
