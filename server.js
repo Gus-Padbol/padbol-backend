@@ -6,6 +6,7 @@ import {readQaManualPaymentChoice,withQaManualBooking} from './lib/miSedeManualP
 import {createQaRegistrationWindowService,createQaRegistrationAfterCreate,registrationWindowHttpError} from './lib/torneos/qaRegistrationWindow.js';
 import {createQaLightningAfterCreate} from './lib/torneos/qaLightningPreparation.js';
 import {mountQaLightningRoutes} from './routes/qaLightning.js';
+import {mountPlayerLightningPlaceQaRoutes} from './routes/playerLightningPlaceQa.js';
 import {createQaGuardedPool} from './lib/sedeQaRuntimeGuard.js';
 import {persistPromotionAfterCreate} from './lib/torneos/tournamentPromotionQa.js';
 import {mountTournamentPromotionQa} from './routes/tournamentPromotionQa.js';
@@ -1250,6 +1251,7 @@ const qaLightningAfterCreate=createQaLightningAfterCreate({runtime});
 const qaRegistrationAfterCreate=createQaRegistrationAfterCreate({runtime});
 const qaTournamentCalendarStore=createQaTournamentCalendarStore({pool:pgPool,runtime,afterCreate:async(client,context)=>{await qaLightningAfterCreate(client,context);await qaRegistrationAfterCreate(client,context);await persistPromotionAfterCreate(client,context);}});
 mountQaLightningRoutes(app,{pool:pgPool,runtime,getAuthenticatedUser});
+mountPlayerLightningPlaceQaRoutes(app,{pool:pgPool,runtime,getAuthenticatedUser,env:process.env});
 mountTournamentPromotionQa(app,{pool:pgPool,runtime,getAuthenticatedUser,fetchUserRoleRowForAuthUser});
 mountQaTournamentCalendarRoutes(app,{store:qaTournamentCalendarStore,runtime,getAuthenticatedUser});
 app.use('/api/torneos/:torneoId', createTournamentReadVisibility({db:supabaseAdmin,getAudience:qaCatalogAudience,onError:sendHttpError}));
