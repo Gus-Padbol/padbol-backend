@@ -39,3 +39,28 @@ test('start rejects malformed or unsafe team ids before calling the RPC', async 
   }
   assert.equal(calls, 0);
 });
+
+test('start blocks a stale fixture that still references a cancelled team before any RPC', async () => {
+  let rpcCalls = 0;
+  const db = {
+    from(table) {
+      const data = table === 'equipos'
+        ? [{ id: 1, cancelado_at: '2026-12-17T00:00:00Z' }, { id: 2, cancelado_at: null }]
+        : table === 'partidos'
+          ? [{ id: 9, equipo_a_id: 1, equipo_b_id: 2 }]
+          : [];
+      const q = {
+        select() { return q; },
+        eq() { return q; },
+        then(resolve, reject) { return Promise.resolve({ data, error: null }).then(resolve, reject); },
+      };
+      return q;
+    },
+    rpc: async () => { rpcCalls += 1; return { data: { ok: true, estado: 'en_curso', torneo_id: 1 }, error: null }; },
+  };
+  await assert.rejects(
+    startPlannedTournament(db, { torneo, equipos, actorId: 'fixture' }),
+    error => error.status === 409 && error.code === 'TOURNAMENT_FIXTURE_HAS_CANCELLED_TEAM',
+  );
+  assert.equal(rpcCalls, 0);
+});

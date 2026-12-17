@@ -42,11 +42,11 @@ BEGIN
  IF p_accion='listar' THEN
   SELECT coalesce(jsonb_agg(jsonb_build_object('id',x.id,'nombre',x.nombre,'tipo_identidad',x.tipo_identidad,
    'estado_vinculacion',x.estado_vinculacion,'is_current_actor',coalesce(x.linked_user_id=p_actor_id,false),
-   'ranking_oficial_elegible',x.ranking_oficial_elegible,'can_request_accreditation',x.linked_user_id=p_actor_id AND x.estado_vinculacion='vinculado' AND NOT x.ranking_oficial_elegible,'can_edit',(manage OR x.creado_por=p_actor_id) AND x.tipo_identidad<>'cuenta' AND x.linked_user_id IS NULL AND coalesce(t.estado IN('abierto','inscripcion','inscripcion_abierta','proximo','planificacion'),false) AND NOT public.participante_plantel_congelado(x.id),'inscrito',EXISTS(SELECT 1 FROM public.torneo_participante_equipos pe WHERE pe.torneo_id=t.id AND pe.participante_id=x.id),
+   'ranking_oficial_elegible',x.ranking_oficial_elegible,'can_request_accreditation',x.linked_user_id=p_actor_id AND x.estado_vinculacion='vinculado' AND NOT x.ranking_oficial_elegible,'can_edit',(manage OR x.creado_por=p_actor_id) AND x.tipo_identidad<>'cuenta' AND x.linked_user_id IS NULL AND coalesce(t.estado IN('abierto','inscripcion','inscripcion_abierta','proximo','planificacion'),false) AND NOT public.participante_plantel_congelado(x.id),'inscrito',EXISTS(SELECT 1 FROM public.torneo_participante_equipos pe JOIN public.equipos eq ON eq.id=pe.equipo_id AND eq.torneo_id=pe.torneo_id WHERE pe.torneo_id=t.id AND pe.participante_id=x.id AND eq.cancelado_at IS NULL),
    'can_claim',x.tipo_identidad='generico' AND x.linked_user_id IS NULL AND profile.user_id IS NOT NULL
-    AND NOT EXISTS(SELECT 1 FROM public.torneo_participantes self WHERE self.torneo_id=t.id AND self.linked_user_id=p_actor_id) AND NOT EXISTS(SELECT 1 FROM public.equipos old CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(old.jugadores)='array' THEN old.jugadores ELSE '[]'::jsonb END) j WHERE old.torneo_id=t.id AND lower(coalesce(j->>'user_id',j->>'id'))=p_actor_id::text)) ORDER BY x.created_at,x.id),'[]'::jsonb)
+    AND NOT EXISTS(SELECT 1 FROM public.torneo_participante_equipos pe_cancel JOIN public.equipos eq_cancel ON eq_cancel.id=pe_cancel.equipo_id AND eq_cancel.torneo_id=pe_cancel.torneo_id WHERE pe_cancel.torneo_id=t.id AND pe_cancel.participante_id=x.id AND eq_cancel.cancelado_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM public.torneo_participantes self WHERE self.torneo_id=t.id AND self.linked_user_id=p_actor_id) AND NOT EXISTS(SELECT 1 FROM public.equipos old CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(old.jugadores)='array' THEN old.jugadores ELSE '[]'::jsonb END) j WHERE old.torneo_id=t.id AND old.cancelado_at IS NULL AND lower(coalesce(j->>'user_id',j->>'id'))=p_actor_id::text)) ORDER BY x.created_at,x.id),'[]'::jsonb)
    INTO catalog FROM public.torneo_participantes x WHERE x.torneo_id=t.id AND (manage OR x.creado_por=p_actor_id OR x.linked_user_id=p_actor_id OR (shared_visible AND EXISTS(SELECT 1 FROM public.torneo_participante_equipos pe WHERE pe.torneo_id=t.id AND pe.participante_id=x.id)));
-  SELECT coalesce(jsonb_agg(to_jsonb(eq) ORDER BY eq.id),'[]'::jsonb) INTO teams FROM public.equipos eq WHERE eq.torneo_id=t.id AND
+  SELECT coalesce(jsonb_agg(to_jsonb(eq) ORDER BY eq.id),'[]'::jsonb) INTO teams FROM public.equipos eq WHERE eq.torneo_id=t.id AND eq.cancelado_at IS NULL AND
    (manage OR eq.creador_id=p_actor_id OR EXISTS(SELECT 1 FROM public.torneo_participante_equipos pe JOIN public.torneo_participantes pp ON pp.id=pe.participante_id WHERE pe.equipo_id=eq.id AND pp.linked_user_id=p_actor_id));
   SELECT coalesce(jsonb_agg(jsonb_build_object('id',cl.id,'participante_id',cl.participante_id,'estado',cl.estado,'nombre_solicitante',jp.nombre) ORDER BY cl.created_at),'[]'::jsonb)
    INTO claims FROM public.torneo_participante_vinculaciones cl LEFT JOIN public.jugadores_perfil jp ON jp.user_id=cl.user_id WHERE cl.torneo_id=t.id AND(manage OR cl.user_id=p_actor_id);
@@ -105,6 +105,7 @@ BEGIN
     BEGIN participant:=(item->>'participante_id')::uuid;EXCEPTION WHEN OTHERS THEN RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='Participant UUID invalid';END;
     SELECT * INTO p FROM public.torneo_participantes WHERE id=participant AND torneo_id=t.id;
     IF NOT FOUND OR (NOT manage AND p.creado_por<>p_actor_id AND p.linked_user_id IS DISTINCT FROM p_actor_id) THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='Participant scope denied';END IF;
+    IF EXISTS(SELECT 1 FROM public.torneo_participante_equipos pe_cancel JOIN public.equipos eq_cancel ON eq_cancel.id=pe_cancel.equipo_id AND eq_cancel.torneo_id=pe_cancel.torneo_id WHERE pe_cancel.torneo_id=t.id AND pe_cancel.participante_id=p.id AND eq_cancel.cancelado_at IS NOT NULL) THEN RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='Participant belongs to cancelled team';END IF;
    ELSE
     IF coalesce(item->>'tipo_identidad','') NOT IN('generico','plaza_pendiente') THEN RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='Participant type invalid';END IF;
     name:=trim(coalesce(item->>'nombre',''));
@@ -116,10 +117,10 @@ BEGIN
    selected:=array_append(selected,p.id);
   END LOOP;
   IF coalesce(cardinality(selected),0)<1 OR cardinality(selected)>lim_max THEN RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='Roster capacity exceeded';END IF;
-  IF EXISTS(SELECT 1 FROM public.torneo_participante_equipos WHERE torneo_id=t.id AND participante_id=ANY(selected)) THEN RAISE EXCEPTION USING ERRCODE='23505',MESSAGE='Participant already enrolled';END IF;
+  IF EXISTS(SELECT 1 FROM public.torneo_participante_equipos pe JOIN public.equipos eq ON eq.id=pe.equipo_id AND eq.torneo_id=pe.torneo_id WHERE pe.torneo_id=t.id AND pe.participante_id=ANY(selected) AND eq.cancelado_at IS NULL) THEN RAISE EXCEPTION USING ERRCODE='23505',MESSAGE='Participant already enrolled';END IF;
   -- Legacy snapshots must also prevent the same authenticated person joining twice.
   IF EXISTS(SELECT 1 FROM public.equipos eq CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(eq.jugadores)='array' THEN eq.jugadores ELSE '[]'::jsonb END) j
-   WHERE eq.torneo_id=t.id AND lower(coalesce(j->>'user_id',j->>'id')) IN(SELECT linked_user_id::text FROM public.torneo_participantes WHERE id=ANY(selected) AND linked_user_id IS NOT NULL)) THEN RAISE EXCEPTION USING ERRCODE='23505',MESSAGE='Account already enrolled';END IF;
+   WHERE eq.torneo_id=t.id AND eq.cancelado_at IS NULL AND lower(coalesce(j->>'user_id',j->>'id')) IN(SELECT linked_user_id::text FROM public.torneo_participantes WHERE id=ANY(selected) AND linked_user_id IS NOT NULL)) THEN RAISE EXCEPTION USING ERRCODE='23505',MESSAGE='Account already enrolled';END IF;
   SELECT jsonb_agg(jsonb_build_object('participante_id',pp.id,'nombre',pp.nombre,'tipo_identidad',pp.tipo_identidad,'estado_vinculacion',pp.estado_vinculacion,
    'user_id',CASE WHEN pp.origen='cuenta' THEN pp.linked_user_id ELSE NULL END,'ranking_oficial_elegible',false,
    'estado',CASE WHEN pp.tipo_identidad='plaza_pendiente' THEN 'pendiente' ELSE 'confirmado' END) ORDER BY array_position(selected,pp.id)) INTO roster FROM public.torneo_participantes pp WHERE pp.id=ANY(selected);
@@ -131,9 +132,10 @@ BEGIN
  ELSIF p_accion='solicitar_vinculacion' THEN
   SELECT * INTO p FROM public.torneo_participantes WHERE id=(p_payload->>'participante_id')::uuid AND torneo_id=t.id FOR UPDATE;
   IF NOT FOUND OR (NOT manage AND p.creado_por<>p_actor_id AND NOT EXISTS(SELECT 1 FROM public.torneo_participante_equipos own WHERE own.participante_id=p.id AND own.torneo_id=t.id)) THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='Participant claim scope denied';END IF;
+  IF EXISTS(SELECT 1 FROM public.torneo_participante_equipos pe_cancel JOIN public.equipos eq_cancel ON eq_cancel.id=pe_cancel.equipo_id AND eq_cancel.torneo_id=pe_cancel.torneo_id WHERE pe_cancel.torneo_id=t.id AND pe_cancel.participante_id=p.id AND eq_cancel.cancelado_at IS NOT NULL) THEN RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='Participant belongs to cancelled team';END IF;
   IF p.tipo_identidad<>'generico' OR p.linked_user_id IS NOT NULL OR profile.user_id IS NULL OR trim(coalesce(profile.nombre,''))='' THEN RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='Identity is not claimable';END IF;
   IF EXISTS(SELECT 1 FROM public.torneo_participantes WHERE torneo_id=t.id AND linked_user_id=p_actor_id) THEN RAISE EXCEPTION USING ERRCODE='23505',MESSAGE='Account already linked in tournament';END IF;
-  IF EXISTS(SELECT 1 FROM public.equipos old CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(old.jugadores)='array' THEN old.jugadores ELSE '[]'::jsonb END) j WHERE old.torneo_id=t.id AND lower(coalesce(j->>'user_id',j->>'id'))=p_actor_id::text) THEN RAISE EXCEPTION USING ERRCODE='23505',MESSAGE='Account already belongs to a legacy roster';END IF;
+  IF EXISTS(SELECT 1 FROM public.equipos old CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(old.jugadores)='array' THEN old.jugadores ELSE '[]'::jsonb END) j WHERE old.torneo_id=t.id AND old.cancelado_at IS NULL AND lower(coalesce(j->>'user_id',j->>'id'))=p_actor_id::text) THEN RAISE EXCEPTION USING ERRCODE='23505',MESSAGE='Account already belongs to a legacy roster';END IF;
   INSERT INTO public.torneo_participante_vinculaciones(torneo_id,participante_id,user_id) VALUES(t.id,p.id,p_actor_id)
    ON CONFLICT(participante_id,user_id) DO UPDATE SET estado='pendiente',resuelto_por=NULL,resolved_at=NULL RETURNING * INTO v;
   UPDATE public.torneo_participantes SET estado_vinculacion='pendiente' WHERE id=p.id;
@@ -146,8 +148,9 @@ BEGIN
   SELECT * INTO p FROM public.torneo_participantes WHERE id=v.participante_id FOR UPDATE;
   IF p_payload->>'decision' NOT IN('aprobar','rechazar') OR p_payload->>'decision' IS NULL THEN RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='Claim decision invalid';END IF;
   IF p_payload->>'decision'='aprobar' THEN
+   IF EXISTS(SELECT 1 FROM public.torneo_participante_equipos pe_cancel JOIN public.equipos eq_cancel ON eq_cancel.id=pe_cancel.equipo_id AND eq_cancel.torneo_id=pe_cancel.torneo_id WHERE pe_cancel.torneo_id=t.id AND pe_cancel.participante_id=p.id AND eq_cancel.cancelado_at IS NOT NULL) THEN RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='Participant belongs to cancelled team';END IF;
    IF p.tipo_identidad<>'generico' OR p.linked_user_id IS NOT NULL THEN RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='Identity already linked';END IF;
-   IF EXISTS(SELECT 1 FROM public.equipos old CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(old.jugadores)='array' THEN old.jugadores ELSE '[]'::jsonb END) j WHERE old.torneo_id=t.id AND lower(coalesce(j->>'user_id',j->>'id'))=v.user_id::text) THEN RAISE EXCEPTION USING ERRCODE='23505',MESSAGE='Account already belongs to a legacy roster';END IF;
+   IF EXISTS(SELECT 1 FROM public.equipos old CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(old.jugadores)='array' THEN old.jugadores ELSE '[]'::jsonb END) j WHERE old.torneo_id=t.id AND old.cancelado_at IS NULL AND lower(coalesce(j->>'user_id',j->>'id'))=v.user_id::text) THEN RAISE EXCEPTION USING ERRCODE='23505',MESSAGE='Account already belongs to a legacy roster';END IF;
    UPDATE public.torneo_participantes SET linked_user_id=v.user_id,estado_vinculacion='vinculado' WHERE id=p.id RETURNING * INTO p;
    UPDATE public.torneo_participante_equipos SET cuenta_user_id=v.user_id WHERE participante_id=p.id;
    -- Historical team snapshots and point ledgers deliberately remain unchanged.

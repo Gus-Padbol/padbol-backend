@@ -176,7 +176,7 @@ async function listTorneosFinalizadosPg(pgPool, { sedeId, deporte, offset, limit
     pgPool.query(
       `SELECT torneo_id, COUNT(*)::int AS total
        FROM equipos
-       WHERE torneo_id = ANY($1::int[])
+       WHERE torneo_id = ANY($1::int[]) AND cancelado_at IS NULL
        GROUP BY torneo_id`,
       [torneoIds],
     ),

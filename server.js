@@ -1,3 +1,6 @@
+import {decorateTournamentCardSummaries} from './lib/torneos/tournamentCardSummary.js';
+import {mountTeamCancellationQaRoutes} from './routes/teamCancellationQa.js';
+import {mountPlayerOwnEnrollmentRoutes} from './routes/playerOwnEnrollment.js';
 import {mountQaTeamJoinRoutes} from './routes/qaTeamJoin.js';
 import {qaGuardRequired as qaCheckinLegacyDisabled} from './lib/sedeQaRuntimeGuard.js';
 import {createQaReservaCheckinStore} from './lib/reservaCheckinQa.js';
@@ -1253,6 +1256,8 @@ const qaLightningAfterCreate=createQaLightningAfterCreate({runtime});
 const qaRegistrationAfterCreate=createQaRegistrationAfterCreate({runtime});
 const qaTournamentCalendarStore=createQaTournamentCalendarStore({pool:pgPool,runtime,afterCreate:async(client,context)=>{await qaLightningAfterCreate(client,context);await qaRegistrationAfterCreate(client,context);await persistPromotionAfterCreate(client,context);}});
 mountQaLightningRoutes(app,{pool:pgPool,runtime,getAuthenticatedUser});
+mountTeamCancellationQaRoutes(app,{pool:pgPool,runtime,getAuthenticatedUser,assertTournamentVisible:createTournamentVisibilityAssertion({db:supabaseAdmin,getAudience:qaCatalogAudience,requireQa:true}),env:process.env});
+mountPlayerOwnEnrollmentRoutes(app,{pool:pgPool,runtime,getAuthenticatedUser,assertTournamentVisible:createTournamentVisibilityAssertion({db:supabaseAdmin,getAudience:qaCatalogAudience}),assertQaTournamentWritable:createTournamentVisibilityAssertion({db:supabaseAdmin,getAudience:qaCatalogAudience,requireQa:true}),env:process.env});
 mountQaTeamJoinRoutes(app,{pool:pgPool,runtime,getAuthenticatedUser,assertTournamentVisible:createTournamentVisibilityAssertion({db:supabaseAdmin,getAudience:qaCatalogAudience}),env:process.env});
 mountPlayerLightningPlaceQaRoutes(app,{pool:pgPool,runtime,getAuthenticatedUser,assertTournamentVisible:createTournamentVisibilityAssertion({db:supabaseAdmin,getAudience:qaCatalogAudience}),env:process.env});
 mountTournamentOpeningSubscriptionQa(app,{pool:pgPool,runtime,getAuthenticatedUser,getAudience:qaCatalogAudience,env:process.env});
@@ -2257,7 +2262,8 @@ app.get('/api/torneos', async (req, res) => {
       .filter(row => canReadQaCatalogRow(row, audience))
       .filter(row => canReadPublicTournamentCatalogRow(row, audience))
       .map(mapTorneoPublicRow);
-    const decorated=qaRegistrationWindowService?await qaRegistrationWindowService.decorate(visible):visible;
+    const summaries=await decorateTournamentCardSummaries(visible,{pool:pgPool});
+    const decorated=qaRegistrationWindowService?await qaRegistrationWindowService.decorate(summaries):summaries;
     res.json(await decorateTournamentCardSummaries(decorated, { pool: pgPool }));
   } catch (err) {
     sendHttpError(res, err);
@@ -2318,7 +2324,9 @@ app.get('/api/torneos/:id', async (req, res) => {
 
     if (error) throw error;
     if (!canReadQaCatalogRow(data, await qaCatalogAudience(req))) return res.status(404).json({error:'Torneo no encontrado'});
-    const visible=mapTorneoPublicRow(data);res.json(qaRegistrationWindowService?(await qaRegistrationWindowService.decorate([visible]))[0]:visible);
+    const visible=mapTorneoPublicRow(data);
+    const summarized=await decorateTournamentCardSummaries([visible],{pool:pgPool});
+    res.json(qaRegistrationWindowService?(await qaRegistrationWindowService.decorate(summarized))[0]:summarized[0]);
   } catch (err) {
     sendHttpError(res, err);
   }
@@ -2438,12 +2446,13 @@ app.post('/api/torneos/:id/generar-partidos', async (req, res) => {
       .single();
     if (errTorneo) throw errTorneo;
 
-    const { data: equipos, error: errEquipos } = await supabaseAdmin
+    const { data: equiposRaw, error: errEquipos } = await supabaseAdmin
       .from('equipos')
       .select('*')
       .eq('torneo_id', parseInt(id))
       .order('created_at', { ascending: true });
     if (errEquipos) throw errEquipos;
+    const equipos = (equiposRaw || []).filter((equipo) => !equipo.cancelado_at);
 
     if (!equipos || equipos.length < 2) {
       return res.status(400).json({ error: 'Se necesitan al menos 2 equipos para generar partidos' });
@@ -2774,7 +2783,7 @@ app.get('/api/torneos/:id/tabla', async (req, res) => {
     }
 
     const [{ data: equipos, error: errEq }, { data: partidos, error: errPart }] = await Promise.all([
-      supabaseAdmin.from('equipos').select('id, nombre').eq('torneo_id', torneoId),
+      supabaseAdmin.from('equipos').select('id, nombre, cancelado_at').eq('torneo_id', torneoId),
       supabaseAdmin.from('partidos').select('*').eq('torneo_id', torneoId),
     ]);
     if (errEq) throw errEq;

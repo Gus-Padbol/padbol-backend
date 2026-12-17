@@ -13,11 +13,30 @@ async function read(query){const {data,error}=await query;if(error)throw error;r
 // Normalize the id to a JSON number: a SQL transport may expose bigint ids as strings,
 // while the RPC builds ids with jsonb_build_object('id', id) as numbers. Looking at the
 // raw transport type made an unchanged roster fail as "Roster changed".
+
+// A cancellation preserves scheduled match rows. Before starting, reject a
+// stale fixture that still references a cancelled team instead of silently
+// deleting matches: an explicit authorized regeneration is required first.
+async function assertNoCancelledFixtureTeams(db,{torneo}) {
+ if(!db || typeof db.from!=='function') return;
+ const [teamsResult,partidosResult]=await Promise.all([
+  db.from('equipos').select('id,cancelado_at').eq('torneo_id',Number(torneo.id)),
+  db.from('partidos').select('id,equipo_a_id,equipo_b_id').eq('torneo_id',Number(torneo.id)),
+ ]);
+ if(teamsResult?.error||partidosResult?.error) throw Object.assign(new Error('No se pudo verificar el fixture antes de iniciar.'),{status:503,code:'TOURNAMENT_FIXTURE_CANCELLED_CHECK_UNAVAILABLE'});
+ const canceledIds=new Set((Array.isArray(teamsResult?.data)?teamsResult.data:[]).filter(e=>e?.cancelado_at).map(e=>Number(e.id)));
+ if(!canceledIds.size) return;
+ const offending=(Array.isArray(partidosResult?.data)?partidosResult.data:[]).filter(p=>canceledIds.has(Number(p?.equipo_a_id))||canceledIds.has(Number(p?.equipo_b_id)));
+ if(offending.length) throw Object.assign(new Error('El fixture existente incluye un equipo cancelado. Regenerá el fixture explícitamente antes de iniciar; no se borraron partidos.'),{status:409,code:'TOURNAMENT_FIXTURE_HAS_CANCELLED_TEAM'});
+}
+
 const rosterSnapshot=teams=>teams.map(({id,jugadores,inscripcion_estado})=>{
  if((typeof id!=='number'&&(typeof id!=='string'||!/^\d+$/.test(id)))||!Number.isSafeInteger(Number(id))||Number(id)<=0)throw invalid('Identificador de equipo inválido en el plantel.',400);
  return {id:Number(id),jugadores,inscripcion_estado};
 }).sort((a,b)=>a.id-b.id);
 export async function startPlannedTournament(db,{torneo,equipos,actorId}) {
+ equipos = (Array.isArray(equipos) ? equipos : []).filter(e => e && !e.cancelado_at);
+ await assertNoCancelledFixtureTeams(db,{torneo});
  await assertTournamentTeamsSportReady(db,{torneo,equipos});
  const {data,error}=await db.rpc('iniciar_torneo_planificado',{p_torneo_id:Number(torneo.id),p_actor_id:actorId,p_roster:rosterSnapshot(equipos)});
  if(error)throw invalid('No se pudo iniciar: comprueba equipos confirmados y fixture pendiente.',error.code==='42501'?403:409);
@@ -28,7 +47,7 @@ export function mountTournamentPlanningRoutes(app,{db,requireTorneoAdmin,ensureS
  const load=async(req,res)=>{
   const auth=await requireTorneoAdmin(req,res,req.params.id);if(!auth)return null;
   const torneo=await read(db.from('torneos').select('*').eq('id',Number(req.params.id)).single());
-  const equipos=await read(db.from('equipos').select('*').eq('torneo_id',Number(torneo.id)).order('id'));
+  const equipos=(await read(db.from('equipos').select('*').eq('torneo_id',Number(torneo.id)).order('id'))).filter(e=>!e?.cancelado_at);
   return {auth,torneo,equipos};
  };
  const route=(method,path,fn)=>app[method](path,async(req,res,next)=>{try{const c=await load(req,res);if(c && path.endsWith('/generar-partidos') && !['knockout','round_robin'].includes(c.torneo.tipo_torneo))return next();if(c)await fn(req,res,c);}catch(e){sendHttpError(res,e);}});

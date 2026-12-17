@@ -22,12 +22,13 @@ app.post('/api/torneos/:id/finalizar', async (req, res) => {
 
     if(isNationsEvent(torneo)) return res.status(409).json({code:'NATIONS_ATOMIC_CLOSURE_REQUIRED',error:'Finaliza desde Nations Cup para conservar la siembra y las posiciones aprobadas.'});
     // Load equipos & partidos
-    const [{ data: equipos, error: errEq }, { data: partidos, error: errPart }] = await Promise.all([
+    const [{ data: equiposRaw, error: errEq }, { data: partidos, error: errPart }] = await Promise.all([
       supabase.from('equipos').select('*').eq('torneo_id', parseInt(id)),
       supabase.from('partidos').select('*').eq('torneo_id', parseInt(id)),
     ]);
     if (errEq) throw errEq;
     if (errPart) throw errPart;
+    const equipos = (equiposRaw || []).filter(eq => !eq.cancelado_at);
 
     // Validate all matches finished
     const pendientes = (partidos || []).filter(p => p.estado !== 'finalizado');
