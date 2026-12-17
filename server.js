@@ -1,4 +1,3 @@
-import {decorateTournamentCardSummaries} from './lib/torneos/tournamentCardSummary.js';
 import {mountTeamCancellationQaRoutes} from './routes/teamCancellationQa.js';
 import {mountPlayerOwnEnrollmentRoutes} from './routes/playerOwnEnrollment.js';
 import {mountQaTeamJoinRoutes} from './routes/qaTeamJoin.js';
