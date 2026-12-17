@@ -1,3 +1,4 @@
+import { decoratePlayerTournamentPresentation } from './lib/torneos/playerTournamentPresentation.js';
 import {readOwnTournamentCatalogIds} from './lib/torneos/playerOwnedTournamentCatalog.js';
 import {mountTeamCancellationQaRoutes} from './routes/teamCancellationQa.js';
 import {mountPlayerOwnEnrollmentRoutes} from './routes/playerOwnEnrollment.js';
@@ -2262,9 +2263,10 @@ app.get('/api/torneos', async (req, res) => {
       .filter(row => canReadQaCatalogRow(row, audience))
       .filter(row => canReadPublicTournamentCatalogRow(row, audience))
       .map(mapTorneoPublicRow);
-    const summaries=await decorateTournamentCardSummaries(visible,{pool:pgPool});
+    const presented=await decoratePlayerTournamentPresentation(visible,{pool:pgPool,runtime});
+    const summaries=await decorateTournamentCardSummaries(presented,{pool:pgPool});
     const decorated=qaRegistrationWindowService?await qaRegistrationWindowService.decorate(summaries):summaries;
-    res.json(await decorateTournamentCardSummaries(decorated, { pool: pgPool }));
+    res.json(decorated);
   } catch (err) {
     sendHttpError(res, err);
   }
@@ -2338,7 +2340,8 @@ app.get('/api/torneos/:id', async (req, res) => {
     if (error) throw error;
     if (!canReadQaCatalogRow(data, await qaCatalogAudience(req))) return res.status(404).json({error:'Torneo no encontrado'});
     const visible=mapTorneoPublicRow(data);
-    const summarized=await decorateTournamentCardSummaries([visible],{pool:pgPool});
+    const presented=await decoratePlayerTournamentPresentation([visible],{pool:pgPool,runtime});
+    const summarized=await decorateTournamentCardSummaries(presented,{pool:pgPool});
     res.json(qaRegistrationWindowService?(await qaRegistrationWindowService.decorate(summarized))[0]:summarized[0]);
   } catch (err) {
     sendHttpError(res, err);
