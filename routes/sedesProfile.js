@@ -159,8 +159,21 @@ export function mountSedesProfileRoutes(app, {
         return res.status(404).json({ error: 'Sede no encontrada' });
       }
 
-      const [withCatalog] = await enrichSedesWithCourtCatalog(supabaseAdmin, [sede]);
-      const [withCover]=await decorateVisibleSedeCovers([withCatalog]);
+      // Both enrichments start from the already-authorized same venue row and
+      // are independent. Resolve them concurrently, then merge only confirmed
+      // fields; the sport-specific hub hero still runs after the catalog choice.
+      const [catalogRows, coverRows] = await Promise.all([
+        enrichSedesWithCourtCatalog(supabaseAdmin, [sede]),
+        decorateVisibleSedeCovers([sede]),
+      ]);
+      const withCatalog = catalogRows?.[0] || sede;
+      const coverRow = coverRows?.[0];
+      const withCover = { ...withCatalog };
+      // The cover read started from the original row: never let its stale
+      // base fields overwrite the independently verified court catalogue.
+      for (const key of ['foto_portada', 'hero_foto_url', 'cover_qa_expires_in']) {
+        if (coverRow && Object.prototype.hasOwnProperty.call(coverRow, key)) withCover[key] = coverRow[key];
+      }
       if(withCover.cover_qa_expires_in)res.set('Cache-Control','private, no-store');
       const sedeEnriched = enrichSedeWithHeroPhoto(withCover);
       const deporte = (sedeEnriched.deportes_disponibles?.[0] ?? 'padbol').toLowerCase();

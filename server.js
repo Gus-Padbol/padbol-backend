@@ -17,6 +17,7 @@ import {initializeQaCommercialCore} from './lib/crmCommercialQaBootstrap.js';
 import {createQaFipaEnrollmentMiddleware} from './lib/torneos/qaFipaEnrollment.js';
 import {createQaFipaGate} from './lib/torneos/qaFipaGate.js';
 import {mountOwnedTournamentCatalog} from './routes/ownedTournamentCatalog.js';
+import {decorateTournamentCardSummaries} from './lib/torneos/tournamentCardSummary.js';
 import {mountTorneoPlantillasRoutes} from './routes/torneoPlantillas.js';
 import {mountCrmCompetitionRequestsQa} from './routes/crmCompetitionRequestsQa.js';
 import {mountSedeCompetitionRequestsQa} from './routes/sedeCompetitionRequestsQa.js';
@@ -2193,7 +2194,7 @@ registerModuloClasesRoutes(app, {
 });
 
 const qaFipaGate=createQaFipaGate({pool:pgPool,runtime});
-mountOwnedTournamentCatalog(app,{db:supabaseAdmin,authorize:requireTorneoAdminForSede});
+mountOwnedTournamentCatalog(app,{db:supabaseAdmin,authorize:requireTorneoAdminForSede,pool:pgPool});
 mountTorneoPlantillasRoutes(app,{supabaseAdmin,pgPool,runtime,getAuthenticatedUser,fetchUserRoleRowForAuthUser,legacySuperAdminEmails:LEGACY_SUPER_ADMIN_EMAILS_API});
 
 app.post('/api/torneos', async (req, res) => {
@@ -2232,18 +2233,23 @@ app.post('/api/torneos', async (req, res) => {
 
 app.get('/api/torneos', async (req, res) => {
   try {
-    const { data, error } = await supabaseAdmin
-      .from('torneos')
-      .select(`${TORNEO_PUBLIC_SELECT},es_prueba`)
-      .order('created_at', { ascending: false });
-
+    // Audience lookup and the base list are independent. Resolve them
+    // concurrently, then finish BOTH before filtering, enrichment or respond.
+    const [baseResult, audience] = await Promise.all([
+      supabaseAdmin
+        .from('torneos')
+        .select(`${TORNEO_PUBLIC_SELECT},es_prueba`)
+        .order('created_at', { ascending: false }),
+      qaCatalogAudience(req),
+    ]);
+    const { data, error } = baseResult;
     if (error) throw error;
-    const audience = await qaCatalogAudience(req);
     const visible=(data || [])
       .filter(row => canReadQaCatalogRow(row, audience))
       .filter(row => canReadPublicTournamentCatalogRow(row, audience))
       .map(mapTorneoPublicRow);
-    res.json(qaRegistrationWindowService?await qaRegistrationWindowService.decorate(visible):visible);
+    const decorated=qaRegistrationWindowService?await qaRegistrationWindowService.decorate(visible):visible;
+    res.json(await decorateTournamentCardSummaries(decorated, { pool: pgPool }));
   } catch (err) {
     sendHttpError(res, err);
   }
