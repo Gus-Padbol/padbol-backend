@@ -112,6 +112,8 @@ import { createAgendaReminderNotifier } from './lib/crmAgendaReminderNotifier.js
 import { createLeadNotificationService } from './lib/crmLeadNotifications.js';
 import { registerCrmLeadNotificationRoutes } from './lib/crmLeadNotificationRoutes.js';
 import { prepareTournamentUpdate, getTournamentCompletionEvidence } from './lib/torneos/tournamentCompletionService.js';
+import { assertTournamentRevision } from './lib/torneos/tournamentRevision.js';
+import { mountTournamentEditRevision } from './routes/tournamentEditRevision.js';
 import http from 'http';
 import { registerJefe26QaModules } from './lib/jefe26QaModules.js';
 import { selectWithAltaLifecycle } from './lib/jefe26SedeLifecycle.js';
@@ -2124,6 +2126,7 @@ mountQaManualTeamsRoutes(app, { db: supabaseAdmin, getAuthenticatedUser });
 mountTournamentParticipantsRoutes(app, { db: supabaseAdmin, getAuthenticatedUser, qaFipaManualPreparation:createQaFipaManualPreparation({pool:pgPool,runtime}), qaRegistrationWindowService });
 registerNationsActivationRoutes(app, { pool: pgPool, authUserFromBearer, selectorSourceDep: loadOfficialFipaSource, fichaReadinessDep: user => readNationsFichaReadiness({ supabaseAdmin, user }), enrollmentReadinessDep: user => readNationsEnrollmentReadiness({ supabaseAdmin, user }) });
 mountTournamentPlanningRoutes(app, {db:supabaseAdmin, requireTorneoAdmin:requireTorneoAdminByTorneoId});
+mountTournamentEditRevision(app,{db:supabaseAdmin,authorize:requireTorneoAdminByTorneoId,canAccess:(auth,sedeId)=>resolveTorneoAdminAccess(auth,sedeId).allowed});
 mountNationalTeamRoutes(app, { db: supabaseAdmin, getAuthenticatedUser, getRole: user => resolveAuthRoleForUser(user, LEGACY_TORNEO_ADMIN_DEPS) });
 mountTorneosFinalizadosRoutes(app, { pgPool });
 const releaseServices = mountReleaseRoutes(app, { supabaseAdmin, getAuthenticatedUser, pgPool,
@@ -2354,6 +2357,7 @@ app.put('/api/torneos/:id', async (req, res) => {
     const { patch, torneo: current } = await prepareTournamentUpdate(supabaseAdmin, id, {
       nombre, nivel_torneo, tipo_torneo, estado, fecha_inicio, fecha_fin, cupos_maximos: capacity,
     });
+    assertTournamentRevision(current, req.body);
     const currentAccess=resolveTorneoAdminAccess(auth,current.sede_id);
     if(!currentAccess.allowed){sendTorneoAdminForbidden(res,auth,currentAccess.reason);return;}
     let qaOpened;
