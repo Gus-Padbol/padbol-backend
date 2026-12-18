@@ -113,6 +113,20 @@ async function insertConnection(db, config, { provider, sede = 4, status = 'conn
   );
 }
 
+test('payment capabilities preserve historical and current provisional venue booking policy', async () => {
+  const app = await startApp();
+  try {
+    await app.db.query("UPDATE sedes SET alta_estado=NULL,tipo_sede='provisoria' WHERE id=4");
+    const historical = await fetch(`${app.base}/api/sedes/4/payment-capabilities`, { headers: { Authorization: 'Bearer A' } });
+    assert.equal(historical.status, 200);
+    assert.equal((await historical.json()).manual_available, true);
+    await app.db.query("UPDATE sedes SET alta_estado='provisoria',provisoria_hasta=$1 WHERE id=4", [new Date(NOW.getTime() + 3600000)]);
+    assert.equal((await fetch(`${app.base}/api/sedes/4/payment-capabilities`, { headers: { Authorization: 'Bearer A' } })).status, 200);
+    await app.db.query("UPDATE sedes SET provisoria_hasta=$1 WHERE id=4", [new Date(NOW.getTime() - 1)]);
+    assert.equal((await fetch(`${app.base}/api/sedes/4/payment-capabilities`, { headers: { Authorization: 'Bearer A' } })).status, 404);
+  } finally { await app.close(); }
+});
+
 test('payment capabilities require bearer, known visible bookable venue and never expose account IDs or secrets', async () => {
   const app = await startApp();
   try {
