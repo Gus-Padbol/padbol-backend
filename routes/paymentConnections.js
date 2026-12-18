@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { requireAuthenticatedUser, requireSedeAdminForId } from '../lib/authAccess.js';
+import { requireAuthenticatedUser, requireSedeAdminForId, resolveAuthRoleForUser } from '../lib/authAccess.js';
 import { createRateLimiter, clientIp } from '../lib/rateLimit.js';
 import { readPaymentCapabilities } from '../lib/paymentConnectionLifecycle.js';
 import {
@@ -104,12 +104,14 @@ export function mountPaymentConnectionsRoutes(app, {
       if (!SEDE.test(req.params.id) || !Number.isSafeInteger(Number(req.params.id))) return res.status(400).json({ error: 'ID_INVALID' });
       const actor = await requireAuthenticatedUser(req, res, getAuthenticatedUser);
       if (!actor) return;
+      const role = await resolveAuthRoleForUser(actor, { fetchUserRoleRowForAuthUser, legacySuperAdminEmails: [] });
       const result = await readPaymentCapabilities({
         pool,
         env,
         runtime,
         sedeId: Number(req.params.id),
         actor,
+        audience: { user: actor, role },
         now: now(),
       });
       res.set('Cache-Control', 'private, no-store');

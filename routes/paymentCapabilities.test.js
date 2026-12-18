@@ -43,7 +43,7 @@ function serializedPool(db) {
   };
 }
 
-async function startApp({ appEnv = env, appRuntime = runtime } = {}) {
+async function startApp({ appEnv = env, appRuntime = runtime, storedRole = null } = {}) {
   const db = new PGlite();
   await db.exec(`create role anon; create role authenticated; create role service_role;
     create table public.sedes(
@@ -77,7 +77,7 @@ async function startApp({ appEnv = env, appRuntime = runtime } = {}) {
         ? { user: { id: actorA, email: 'player@example.invalid' }, status: null, error: null }
         : { user: null, status: 401, error: 'Se requiere Authorization Bearer token' };
     },
-    fetchUserRoleRowForAuthUser: async () => null,
+    fetchUserRoleRowForAuthUser: async () => storedRole,
     fetchImpl: async () => { providerCalls += 1; throw new Error('capabilities must not call provider'); },
     now: () => NOW,
   });
@@ -125,6 +125,16 @@ test('payment capabilities preserve historical and current provisional venue boo
     await app.db.query("UPDATE sedes SET provisoria_hasta=$1 WHERE id=4", [new Date(NOW.getTime() - 1)]);
     assert.equal((await fetch(`${app.base}/api/sedes/4/payment-capabilities`, { headers: { Authorization: 'Bearer A' } })).status, 404);
   } finally { await app.close(); }
+});
+
+test('QA venue visibility uses the persisted venue role, with no grant to unrelated venues', async () => {
+  const owner = await startApp({ storedRole: { role: 'admin_club', sede_id: 7 } });
+  const other = await startApp({ storedRole: { role: 'admin_club', sede_id: 4 } });
+  try {
+    const options = { headers: { Authorization: 'Bearer A' } };
+    assert.equal((await fetch(`${owner.base}/api/sedes/7/payment-capabilities`, options)).status, 200);
+    assert.equal((await fetch(`${other.base}/api/sedes/7/payment-capabilities`, options)).status, 404);
+  } finally { await owner.close(); await other.close(); }
 });
 
 test('payment capabilities require bearer, known visible bookable venue and never expose account IDs or secrets', async () => {
