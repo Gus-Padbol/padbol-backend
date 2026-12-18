@@ -21,6 +21,7 @@ import {createQaTournamentCalendarStore} from './lib/torneos/qaTournamentCalenda
 import {mountQaTournamentCalendarRoutes} from './routes/qaTournamentCalendar.js';
 import {createQaFipaManualPreparation} from './lib/torneos/qaFipaManualPreparation.js';
 import {mountSedeInstructorRequestsQa} from './routes/sedeInstructorRequestsQa.js';
+import {mountPaymentConnectionsRoutes} from './routes/paymentConnections.js';
 import {initializeQaCommercialCore} from './lib/crmCommercialQaBootstrap.js';
 import {createQaFipaEnrollmentMiddleware} from './lib/torneos/qaFipaEnrollment.js';
 import {createQaFipaGate} from './lib/torneos/qaFipaGate.js';
@@ -321,6 +322,8 @@ import {
   profilePhotoIpRateLimit,
 } from './lib/rateLimit.js';
 import { toStripeMinorUnits, normalizeStripeCurrency } from './lib/stripe/stripeAmount.js';
+import { refreshPaymentConnection } from './lib/paymentConnectionLifecycle.js';
+import { assertStripeConnectWebhookSecret, resolvePaymentRouteForCheckout, stripeAccountRequestOptions, stripeConnectTestSecret } from './lib/paymentCheckoutRouting.js';
 import { isSolicitudPendienteActiva } from './lib/solicitudesPartidoHorario.js';
 import { mountReservaQrRoutes } from './routes/reservaQr.js';
 import { mountJugadorPerfilPublicoRoutes } from './routes/jugadorPerfilPublico.js';
@@ -461,7 +464,7 @@ app.use(createContentDesignsBodyGate());
 app.use(createSedeCoverBodyGate({runtime}));
 app.use(express.json({
   verify: (req, _res, buf) => {
-    if (req.originalUrl === '/api/webhooks/stripe' || req.url === '/api/webhooks/stripe' || req.path === CRM_EMAIL_PROVIDER_PATH) {
+    if (req.originalUrl === '/api/webhooks/stripe' || req.url === '/api/webhooks/stripe' || req.path === '/api/webhooks/stripe' || req.path === '/api/webhooks/stripe/connect' || req.path === CRM_EMAIL_PROVIDER_PATH) {
       req.rawBody = buf;
     }
   },
@@ -473,7 +476,7 @@ app.use(createScoreboardReadRateLimit({resolve:createScoreboardVerifiedReadResol
 mountAdminLegacyAliases(app);
 // Gate SDKs with their own HTTP transports before any payment persistence.
 app.use(['/api/crear-pago-stripe', '/api/pago-exitoso',
-  '/api/pago-exitoso-stripe', '/api/webhooks/mercadopago', '/api/webhooks/stripe'],
+  '/api/pago-exitoso-stripe', '/api/webhooks/mercadopago', '/api/webhooks/stripe', '/api/webhooks/stripe/connect'],
   externalOperationsGate(runtime));
 
 // Supabase (desde .env)
@@ -633,6 +636,8 @@ if (!process.env.STRIPE_SECRET_KEY) {
 if (!process.env.STRIPE_WEBHOOK_SECRET) {
   console.warn('⚠️  STRIPE_WEBHOOK_SECRET no está configurado — el webhook Stripe rechazará eventos');
 }
+const stripeConnectTestKey = stripeConnectTestSecret(process.env, runtime);
+const stripeConnectTestClient = stripeConnectTestKey ? new Stripe(stripeConnectTestKey) : null;
 
 function normalizePaymentExtras(extras) {
   if (!Array.isArray(extras)) return [];
@@ -707,6 +712,29 @@ function computePartidoDeadlineCancel(fecha, hora) {
 
 async function resolveMercadoPagoClient(sedeId) {
   if (!sedeId) return mpClient;
+
+  let route = await resolvePaymentRouteForCheckout({
+    pgPool,
+    sedeId,
+    provider: 'mercadopago',
+    runtime,
+    env: process.env,
+  });
+  if (route.mode === 'oauth') {
+    const expiry = Date.parse(String(route.tokenExpiresAt || ''));
+    if (!Number.isFinite(expiry) || expiry <= Date.now() + 60000) {
+      await refreshPaymentConnection(pgPool, {
+        provider: 'mercadopago',
+        sedeId,
+        accountId: route.accountId,
+        environment: route.environment,
+        runtime,
+        env: process.env,
+      });
+      route = await resolvePaymentRouteForCheckout({ pgPool, sedeId, provider: 'mercadopago', runtime, env: process.env });
+    }
+    return new MercadoPagoConfig({ accessToken: route.accessToken });
+  }
 
   const { data: sedeRow, error } = await supabaseAdmin
     .from('sedes')
@@ -947,6 +975,8 @@ registerProspectRoutes(app, { db:supabaseAdmin, pool:pgPool, authUserFromBearer,
 mountCrmCompetitionRequestsQa(app,{pool:pgPool,db:supabaseAdmin,runtime,authUserFromBearer,resolveTrustedSuperadmin:createCommercialSuperadminResolver(supabaseAdmin)});
 mountSedeCompetitionRequestsQa(app,{pool:pgPool,runtime,getAuthenticatedUser,fetchUserRoleRowForAuthUser,legacySuperAdminEmails:LEGACY_SUPER_ADMIN_EMAILS_API});
 mountSedeInstructorRequestsQa(app,{pool:pgPool,runtime,getAuthenticatedUser,fetchUserRoleRowForAuthUser});
+// OAuth account linking is OFF by default and never used by checkout until the documented gap is closed.
+mountPaymentConnectionsRoutes(app,{pool:pgPool,runtime,env:process.env,getAuthenticatedUser,fetchUserRoleRowForAuthUser,legacySuperAdminEmails:[]});
 registerCrmSpaceAdminRoutes(app, { db:supabaseAdmin, pool:pgPool, authUserFromBearer, resolveTrustedSuperadmin:createCommercialSuperadminResolver(supabaseAdmin) });
 registerCrmSpaceTicketRoutes(app, { db:supabaseAdmin, pool:pgPool, authUserFromBearer, resolveTrustedSuperadmin:createCommercialSuperadminResolver(supabaseAdmin) });
 registerAcademyPaymentRoutes(app,{db:supabaseAdmin,inboundSecret:process.env.CRM_INBOUND_FORM_SECRET || process.env.CRM_INBOUND_EMAIL_SECRET || '',authUserFromBearer});
@@ -1516,12 +1546,17 @@ mountMercadoPagoWebhookRoutes(app, {
   supabase,
   sendWhatsAppConfirmation,
   defaultMpToken: process.env.MP_ACCESS_TOKEN || '',
+  runtime,
+  env: process.env,
 });
 mountStripeWebhookRoutes(app, {
   pgPool,
   supabase,
   stripeClient,
+  stripeConnectClient: stripeConnectTestClient,
   sendWhatsAppConfirmation,
+  runtime,
+  env: process.env,
 });
 mountRankingsLeaderboardRoutes(app, { supabaseAdmin, getAuthenticatedUser });
 const fipaClaimStore = mountFipaRankingClaimRoutes(app,{pgPool,getAuthenticatedUser,fetchUserRoleRowForAuthUser});
@@ -3660,8 +3695,24 @@ app.post('/api/crear-preferencia', paymentsRateLimit, async (req, res) => {
     );
     const sedePayment = sedePaymentRows[0] || {};
     const metodoPago = String(sedePayment.metodo_pago || '').trim().toLowerCase();
-    const manualChoice=await readQaManualPaymentChoice(pgPool,resolvedSedeId,req.body.payment_provider);
-    const isManualPayment = manualChoice?manualChoice.provider==='manual':['manual', 'presencial', 'efectivo', 'pago_en_sede', 'pago en sede'].includes(metodoPago);
+    const requestedProvider = String(req.body.payment_provider || '').trim().toLowerCase();
+    const explicitMercadoPagoChoice = ['mp', 'mercadopago'].includes(requestedProvider);
+    let mpRoute = null;
+    if (explicitMercadoPagoChoice) {
+      mpRoute = await resolvePaymentRouteForCheckout({
+        pgPool,
+        sedeId: resolvedSedeId,
+        provider: 'mercadopago',
+        runtime,
+        env: process.env,
+      });
+    }
+    const manualChoice = mpRoute?.mode === 'oauth'
+      ? null
+      : await readQaManualPaymentChoice(pgPool,resolvedSedeId,req.body.payment_provider);
+    const isManualPayment = mpRoute?.mode === 'oauth'
+      ? false
+      : (manualChoice?manualChoice.provider==='manual':['manual', 'presencial', 'efectivo', 'pago_en_sede', 'pago en sede'].includes(metodoPago));
     if (isManualPayment) {
       if(manualChoice&&!hasCheckoutQuote(req.body)&&(!Number.isSafeInteger(req.body.manual_payment_revision)||req.body.manual_payment_revision!==manualChoice.revision))return res.status(409).json({code:'MANUAL_PAYMENT_CHANGED',error:'MANUAL_PAYMENT_CHANGED',operation_created:false});
       try {
@@ -3694,10 +3745,40 @@ app.post('/api/crear-preferencia', paymentsRateLimit, async (req, res) => {
     }
 
     let client = mpClient;
-    if (sedeId) {
+    mpRoute = mpRoute || await resolvePaymentRouteForCheckout({
+      pgPool,
+      sedeId: resolvedSedeId,
+      provider: 'mercadopago',
+      runtime,
+      env: process.env,
+    });
+    if (mpRoute.mode === 'oauth' && !String(process.env.MERCADOPAGO_WEBHOOK_SECRET || '').trim()) {
+      return res.status(503).json({ error: 'Webhook de Mercado Pago no configurado para la cuenta OAuth (MERCADOPAGO_WEBHOOK_SECRET)' });
+    }
+    if (mpRoute.mode === 'oauth') {
+      const expiry = Date.parse(String(mpRoute.tokenExpiresAt || ''));
+      if (!Number.isFinite(expiry) || expiry <= Date.now() + 60000) {
+        await refreshPaymentConnection(pgPool, {
+          provider: 'mercadopago',
+          sedeId: resolvedSedeId,
+          accountId: mpRoute.accountId,
+          environment: mpRoute.environment,
+          runtime,
+          env: process.env,
+        });
+        mpRoute = await resolvePaymentRouteForCheckout({
+          pgPool,
+          sedeId: resolvedSedeId,
+          provider: 'mercadopago',
+          runtime,
+          env: process.env,
+        });
+      }
+      client = new MercadoPagoConfig({ accessToken: mpRoute.accessToken });
+    } else if (resolvedSedeId) {
       let sedeRow;
       try {
-        sedeRow = await fetchSedeMpCredentialsPg(sedeId);
+        sedeRow = await fetchSedeMpCredentialsPg(resolvedSedeId);
       } catch (sedeTokErr) {
         logCrearPreferenciaError('sede_mp_token', sedeTokErr, ctx);
         throw sedeTokErr;
@@ -3816,8 +3897,8 @@ app.post('/api/crear-preferencia', paymentsRateLimit, async (req, res) => {
 // POST /api/crear-pago-stripe — Stripe Checkout Session (quote server-side + reserva pendiente)
 app.post('/api/crear-pago-stripe', paymentsRateLimit, async (req, res) => {
   try {
-    if (!stripeClient) {
-      return res.status(503).json({ error: 'Stripe no configurado en el servidor (STRIPE_SECRET_KEY)' });
+    if (!stripeClient && !stripeConnectTestClient) {
+      return res.status(503).json({ error: 'Stripe no configurado en el servidor' });
     }
 
     const user = await requireAuthenticatedUser(req, res, getAuthenticatedUser);
@@ -3858,13 +3939,43 @@ app.post('/api/crear-pago-stripe', paymentsRateLimit, async (req, res) => {
       return res.status(400).json({ error: 'sedeId o sede_id es requerido' });
     }
 
+    let stripeRoute;
+    try {
+      stripeRoute = await resolvePaymentRouteForCheckout({
+        pgPool,
+        sedeId: resolvedSedeId,
+        provider: 'stripe',
+        runtime,
+        env: process.env,
+      });
+      if (stripeRoute.mode === 'oauth') assertStripeConnectWebhookSecret(process.env);
+    } catch (routeErr) {
+      return res.status(Number.isFinite(Number(routeErr?.status)) ? Number(routeErr.status) : 503).json({
+        error: routeErr?.message || 'No se pudo resolver la cuenta Stripe de la sede',
+      });
+    }
+
+    let checkoutStripeClient = stripeClient;
+    if (stripeRoute.mode === 'oauth') {
+      if (runtime.staging === true) {
+        if (!stripeConnectTestClient) {
+          return res.status(503).json({ error: 'Stripe Connect QA test secret no configurado (STRIPE_CONNECT_TEST_SECRET_KEY)' });
+        }
+        checkoutStripeClient = stripeConnectTestClient;
+      } else if (!stripeClient) {
+        return res.status(503).json({ error: 'Stripe no configurado en el servidor' });
+      }
+    } else if (!stripeClient) {
+      return res.status(503).json({ error: 'Stripe no configurado en el servidor' });
+    }
+
     const { rows: sedePaymentRows } = await pgPool.query(
       'SELECT metodo_pago, moneda FROM sedes WHERE id = $1 LIMIT 1',
       [resolvedSedeId],
     );
     const sedePaymentRow = sedePaymentRows[0];
     const metodoPago = String(sedePaymentRow?.metodo_pago || '').toLowerCase();
-    if (metodoPago && !metodoPago.includes('stripe')) {
+    if (stripeRoute.mode !== 'oauth' && metodoPago && !metodoPago.includes('stripe')) {
       return res.status(400).json({
         error: 'Esta sede no tiene configurado Stripe. Configurá metodo_pago con stripe en Admin → Mi sede → Pagos.',
       });
@@ -3932,7 +4043,8 @@ app.post('/api/crear-pago-stripe', paymentsRateLimit, async (req, res) => {
     const defaultSuccessUrl = `${backendBase}/api/pago-exitoso-stripe?session_id={CHECKOUT_SESSION_ID}`;
     const defaultCancelUrl = cancelUrl || `${FRONTEND_URL}/pago-fallido`;
 
-    const session = await stripeClient.checkout.sessions.create({
+    const sessionOptions = stripeAccountRequestOptions(stripeRoute);
+    const session = await checkoutStripeClient.checkout.sessions.create({
       mode: 'payment',
       line_items,
       success_url: returnUrl || defaultSuccessUrl,
@@ -3943,8 +4055,9 @@ app.post('/api/crear-pago-stripe', paymentsRateLimit, async (req, res) => {
         user_id: String(user.id),
         sede_id: String(resolvedSedeId),
         sede_nombre: sedeNombre || quoteInput.sede || '',
+        ...(stripeRoute.mode === 'oauth' ? { stripe_account_id: stripeRoute.accountId, stripe_connect: 'true' } : {}),
       },
-    });
+    }, sessionOptions);
 
     await persistStripeCheckoutSessionPg(pgPool, reservaIdParaStripe, session.id, {
       payment_provider: 'stripe',

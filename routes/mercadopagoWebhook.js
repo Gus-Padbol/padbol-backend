@@ -4,6 +4,11 @@ import { mapPagoExitosoPollDto } from '../lib/dto/reservaDto.js';
 import { resolveHttpStatus } from '../lib/httpErrors.js';
 import { safeQueryLog, summarizeError } from '../lib/safeLog.js';
 import { mercadoPagoWebhookRateLimit } from '../lib/rateLimit.js';
+import {
+  findMercadoPagoConnectionByAccount,
+  resolveMercadoPagoSellerToken,
+  sameMercadoPagoPayment,
+} from '../lib/paymentCheckoutRouting.js';
 
 /** Tolerancia mínima ARS entre monto MP y precio_esperado (redondeos MP). */
 export const PAYMENT_AMOUNT_TOLERANCE = 1;
@@ -18,7 +23,7 @@ const mpReplayCache = new Map();
 
 const RESERVA_CONFIRM_SELECT = `
   id, estado, pago_estado, sede, fecha, hora, cancha, whatsapp, telefono,
-  precio, precio_esperado, moneda, monto_pagado, mp_payment_id, user_id
+  precio, precio_esperado, moneda, monto_pagado, mp_payment_id, user_id, sede_id
 `;
 
 function jsonError(res, status, message, extra = {}) {
@@ -210,6 +215,17 @@ export async function fetchMercadoPagoPaymentById(paymentId, pgPool, defaultToke
   }
 
   throw lastErr || new Error('No se pudo obtener el pago en Mercado Pago');
+}
+
+export async function fetchMercadoPagoPaymentWithToken(paymentId, accessToken) {
+  const id = String(paymentId || '').trim();
+  const token = String(accessToken || '').trim();
+  if (!id) throw new Error('payment id vacío');
+  if (!token) throw new Error('MP access token vacío');
+  const client = new MercadoPagoConfig({ accessToken: token });
+  const data = await new Payment(client).get({ id });
+  if (!data || data.id == null) throw new Error('No se pudo obtener el pago en Mercado Pago');
+  return data;
 }
 
 function normalizeEstado(value) {
@@ -479,8 +495,131 @@ export async function confirmarReservaPorPagoPg(pgPool, reservaId, payment) {
   });
 }
 
+function paymentMismatch(message, code = 'MP_PAYMENT_RECONSULT_MISMATCH') {
+  const err = new Error(message);
+  err.status = 409;
+  err.code = code;
+  return err;
+}
+
+async function fetchExactMercadoPagoPayment(pgPool, paymentId, reserva, deps = {}) {
+  const seller = await resolveMercadoPagoSellerToken({
+    pgPool,
+    sedeId: reserva.sede_id,
+    runtime: deps.runtime,
+    env: deps.env,
+    defaultToken: deps.defaultMpToken,
+  });
+  const payment = await fetchMercadoPagoPaymentWithToken(paymentId, seller.token);
+  const expectedCollectorId = seller.mode === 'oauth' ? seller.accountId : (deps.mpUserId ? String(deps.mpUserId) : null);
+  return { payment, seller, expectedCollectorId };
+}
+
+async function reconsultMercadoPagoPayment(pgPool, paymentId, deps = {}) {
+  const expectedLiveMode = deps.runtime?.staging === true ? false : true;
+  const reservaHint = parseReservaIdFromExternalReference(deps.reservaId ?? '');
+  const mpUserId = deps.mpUserId == null ? '' : String(deps.mpUserId).trim();
+  let reserva = null;
+  let seller = null;
+  let expectedCollectorId = null;
+  let payment = null;
+  let discovered = null;
+
+  if (reservaHint) {
+    reserva = await fetchReservaForPaymentConfirmPg(pgPool, reservaHint);
+    if (reserva) {
+      const exact = await fetchExactMercadoPagoPayment(pgPool, paymentId, reserva, deps);
+      payment = exact.payment;
+      seller = exact.seller;
+      expectedCollectorId = exact.expectedCollectorId;
+    }
+  }
+
+  if (!payment && mpUserId) {
+    const connection = await findMercadoPagoConnectionByAccount({
+      pgPool, accountId: mpUserId, runtime: deps.runtime, env: deps.env,
+    });
+    if (connection) {
+      seller = await resolveMercadoPagoSellerToken({
+        pgPool, sedeId: connection.sedeId, runtime: deps.runtime, env: deps.env, defaultToken: deps.defaultMpToken,
+      });
+      if (seller.mode !== 'oauth' || String(seller.accountId) !== String(connection.accountId)) {
+        throw paymentMismatch('El hint de vendedor OAuth no coincide con la cuenta vinculada', 'MP_OAUTH_SELLER_MISMATCH');
+      }
+      expectedCollectorId = seller.accountId;
+      payment = await fetchMercadoPagoPaymentWithToken(paymentId, seller.token);
+    }
+  }
+
+  if (!payment) {
+    // Legacy discovery keeps platform/sede legacy tokens only. OAuth tokens are never scanned; a mapped seller is selected by hint.
+    discovered = await fetchMercadoPagoPaymentById(paymentId, pgPool, deps.defaultMpToken);
+    const discoveredReservaId = parseReservaIdFromExternalReference(discovered?.external_reference);
+    if (!discoveredReservaId) {
+      const err = new Error('external_reference vacío o no es un reserva_id válido');
+      err.status = 400;
+      throw err;
+    }
+    reserva = await fetchReservaForPaymentConfirmPg(pgPool, discoveredReservaId);
+    if (!reserva) {
+      const err = new Error(`Reserva ${discoveredReservaId} no encontrada`);
+      err.status = 404;
+      throw err;
+    }
+    const resolved = await resolveMercadoPagoSellerToken({
+      pgPool, sedeId: reserva.sede_id, runtime: deps.runtime, env: deps.env, defaultToken: deps.defaultMpToken,
+    });
+    if (resolved.mode === 'oauth') {
+      throw paymentMismatch('La notificación OAuth requiere un user_id mapeado al vendedor de la sede', 'MP_OAUTH_USER_HINT_REQUIRED');
+    }
+    seller = resolved;
+    expectedCollectorId = mpUserId || null;
+    payment = await fetchMercadoPagoPaymentWithToken(paymentId, seller.token);
+    if (!sameMercadoPagoPayment(discovered, payment)) {
+      throw paymentMismatch('La reconsulta del pago no coincide con el vendedor de la sede');
+    }
+  }
+
+  const reservaId = parseReservaIdFromExternalReference(payment?.external_reference);
+  if (!reservaId) {
+    const err = new Error('external_reference vacío o no es un reserva_id válido');
+    err.status = 400;
+    throw err;
+  }
+  if (reserva && Number(reserva.id) !== Number(reservaId)) {
+    throw paymentMismatch('El pago no corresponde a la reserva indicada', 'MP_RESERVATION_MISMATCH');
+  }
+  if (!reserva) reserva = await fetchReservaForPaymentConfirmPg(pgPool, reservaId);
+  if (!reserva) {
+    const err = new Error(`Reserva ${reservaId} no encontrada`);
+    err.status = 404;
+    throw err;
+  }
+  if (seller?.sedeId != null && Number(seller.sedeId) !== Number(reserva.sede_id)) {
+    // A seller can have separate OAuth grants for multiple venues. The hint
+    // identifies an account, never the reservation's grant: re-read with the
+    // exact venue token and compare the provider truth before confirming.
+    const exact = await fetchExactMercadoPagoPayment(pgPool, paymentId, reserva, deps);
+    if (exact.seller.mode !== 'oauth' || seller.mode !== 'oauth'
+      || String(exact.seller.accountId) !== String(seller.accountId)
+      || !sameMercadoPagoPayment(payment, exact.payment)) {
+      throw paymentMismatch('El vendedor del pago no corresponde a la sede de la reserva', 'MP_SELLER_VENUE_MISMATCH');
+    }
+    payment = exact.payment;
+    seller = exact.seller;
+    expectedCollectorId = exact.expectedCollectorId;
+  }
+  if (expectedCollectorId && String(payment.collector_id ?? '') !== String(expectedCollectorId)) {
+    throw paymentMismatch('El collector_id del pago no coincide con el vendedor de la sede', 'MP_COLLECTOR_MISMATCH');
+  }
+  if (typeof payment.live_mode !== 'boolean' || payment.live_mode !== expectedLiveMode) {
+    throw paymentMismatch('El modo del pago no coincide con el entorno', 'MP_MODE_MISMATCH');
+  }
+  return payment;
+}
+
 export async function procesarPagoMercadoPago(pgPool, paymentId, deps = {}) {
-  const payment = await fetchMercadoPagoPaymentById(paymentId, pgPool, deps.defaultMpToken);
+  const payment = await reconsultMercadoPagoPayment(pgPool, paymentId, deps);
   const pid = String(payment?.id ?? paymentId);
   const status = String(payment?.status || '').toLowerCase();
 
@@ -570,7 +709,7 @@ function buildPagoExitosoReadResponse({ reserva, reservaId, payment, paymentStat
 }
 
 /** GET/POST /api/pago-exitoso — solo lectura; no confirma reservas. */
-async function handlePagoExitosoReadOnly(req, res, pgPool, deps) {
+export async function handlePagoExitosoReadOnly(req, res, pgPool, deps) {
   try {
     console.log('[PAGO-EXITOSO] query params:', safeQueryLog(req.query));
 
@@ -588,7 +727,11 @@ async function handlePagoExitosoReadOnly(req, res, pgPool, deps) {
 
     if (paymentId) {
       try {
-        payment = await fetchMercadoPagoPaymentById(paymentId, pgPool, deps.defaultMpToken);
+        payment = await reconsultMercadoPagoPayment(pgPool, paymentId, {
+          ...deps,
+          reservaId: reservaId || null,
+          mpUserId: req.query?.user_id ?? req.query?.userId ?? req.body?.user_id ?? deps.mpUserId ?? null,
+        });
         paymentStatus = String(payment?.status || '').toLowerCase();
         if (!reservaId) {
           reservaId = parseReservaIdFromExternalReference(payment.external_reference);
@@ -649,7 +792,14 @@ async function handleMercadoPagoWebhook(req, res, pgPool, deps, replayKey = null
       return res.status(status).json(body);
     }
 
-    const result = await procesarPagoMercadoPago(pgPool, paymentId, deps);
+    // Payment notifications include the seller user_id (helper is a hint only):
+    // https://www.mercadopago.com.ar/developers/en/docs/checkout-pro-preferences/payment-notifications
+    // The payment API response remains authoritative for collector, amount and mode.
+    const result = await procesarPagoMercadoPago(pgPool, paymentId, {
+      ...deps,
+      reservaId: parseReservaIdFromRequest(req),
+      mpUserId: req.body?.user_id ?? req.query?.user_id ?? null,
+    });
     if (replayKey) mpReplayCache.set(replayKey, { state: 'done', at: Date.now() });
     completed = true;
     return res.status(200).json(result);
@@ -663,8 +813,8 @@ async function handleMercadoPagoWebhook(req, res, pgPool, deps, replayKey = null
 }
 
 export function mountMercadoPagoWebhookRoutes(app, deps) {
-  const { pgPool, sendWhatsAppConfirmation, supabase, defaultMpToken } = deps;
-  const handlerDeps = { sendWhatsAppConfirmation, supabase, defaultMpToken };
+  const { pgPool, sendWhatsAppConfirmation, supabase, defaultMpToken, runtime, env } = deps;
+  const handlerDeps = { sendWhatsAppConfirmation, supabase, defaultMpToken, runtime, env };
 
   /** Validación URL en panel MP — siempre JSON */
   app.get('/api/webhooks/mercadopago', (_req, res) => {

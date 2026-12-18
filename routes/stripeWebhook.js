@@ -7,6 +7,14 @@ import {
   stripeCurrenciesMatch,
 } from '../lib/stripe/stripeAmount.js';
 import { mapPagoExitosoPollDto } from '../lib/dto/reservaDto.js';
+import { paymentEnvironment } from '../lib/paymentConnections.js';
+import { revokePaymentConnection } from '../lib/paymentConnectionLifecycle.js';
+import {
+  resolveStripeReturnAccount,
+  stripeSedeHasOAuthRow,
+  verifyStripeAccountForSede,
+  verifyStripeAccountIsMapped,
+} from '../lib/paymentCheckoutRouting.js';
 
 const ALLOWED_PRE_CONFIRM_ESTADOS = new Set(['pendiente', 'prereserva']);
 
@@ -81,18 +89,26 @@ function extractStripePaymentIntentId(session) {
 /**
  * Valida checkout session Stripe + reserva. No muta DB.
  */
-export async function validateVerifiedStripeSessionForReserva(pgPool, session, stripeClient) {
+export async function validateVerifiedStripeSessionForReserva(pgPool, session, stripeClient, options = {}) {
   if (!pgPool) {
     const err = new Error('DATABASE_URL no configurada — pgPool no disponible');
     err.status = 503;
     throw err;
   }
 
+  const eventAccount = String(options.eventAccount ?? '').trim();
+  const sessionAccount = String(session?.metadata?.stripe_account_id ?? '').trim();
+  if (eventAccount && sessionAccount && eventAccount !== sessionAccount) {
+    const err = new Error('La cuenta Connect del evento no coincide con la sesión');
+    err.status = 409;
+    err.code = 'STRIPE_CONNECT_ACCOUNT_MISMATCH';
+    throw err;
+  }
   let fullSession = session;
   if (stripeClient && session?.id && (!session.amount_total || !session.currency)) {
     fullSession = await stripeClient.checkout.sessions.retrieve(String(session.id), {
       expand: ['payment_intent'],
-    });
+    }, eventAccount || sessionAccount ? { stripeAccount: eventAccount || sessionAccount } : undefined);
   }
 
   const paymentStatus = String(fullSession.payment_status || '').toLowerCase();
@@ -126,6 +142,47 @@ export async function validateVerifiedStripeSessionForReserva(pgPool, session, s
     throw err;
   }
 
+  const sessionSedeId = String(fullSession?.metadata?.sede_id ?? '').trim();
+  if (sessionSedeId && sessionSedeId !== String(reserva.sede_id)) {
+    const err = new Error('La sede de la sesión no coincide con la reserva');
+    err.status = 409;
+    err.code = 'STRIPE_SEDE_MISMATCH';
+    throw err;
+  }
+  const fullSessionAccount = String(fullSession?.metadata?.stripe_account_id ?? '').trim();
+  if (eventAccount && fullSessionAccount && eventAccount !== fullSessionAccount) {
+    const err = new Error('La cuenta Connect del evento no coincide con la sesión');
+    err.status = 409;
+    err.code = 'STRIPE_CONNECT_ACCOUNT_MISMATCH';
+    throw err;
+  }
+  if (!eventAccount && fullSessionAccount) {
+    const err = new Error('La sesión pertenece a Connect pero el webhook legacy no trae event.account');
+    err.status = 409;
+    err.code = 'STRIPE_CONNECT_EVENT_ACCOUNT_MISSING';
+    throw err;
+  }
+  const connectAccount = eventAccount || fullSessionAccount;
+  if (connectAccount) {
+    await verifyStripeAccountForSede({
+      pgPool,
+      sedeId: reserva.sede_id,
+      accountId: connectAccount,
+      runtime: options.runtime,
+      env: options.env,
+    });
+  } else if (await stripeSedeHasOAuthRow({
+    pgPool,
+    sedeId: reserva.sede_id,
+    runtime: options.runtime,
+    env: options.env,
+  })) {
+    const err = new Error('La sede tiene una cuenta Stripe conectada; el pago debe provenir de esa cuenta');
+    err.status = 409;
+    err.code = 'STRIPE_CONNECT_ACCOUNT_REQUIRED';
+    throw err;
+  }
+
   const estado = normalizeEstado(reserva.estado);
   const pagoEstado = normalizeEstado(reserva.pago_estado);
 
@@ -145,6 +202,7 @@ export async function validateVerifiedStripeSessionForReserva(pgPool, session, s
       montoPagado,
       paymentIntentId,
       sessionId,
+      stripeAccountId: connectAccount || null,
       already: true,
     };
   }
@@ -179,6 +237,7 @@ export async function validateVerifiedStripeSessionForReserva(pgPool, session, s
     montoPagado,
     paymentIntentId,
     sessionId,
+    stripeAccountId: connectAccount || null,
     already: false,
   };
 }
@@ -247,6 +306,7 @@ export async function procesarStripeCheckoutSession(pgPool, session, deps = {}) 
     pgPool,
     session,
     deps.stripeClient,
+    { eventAccount: deps.eventAccount, runtime: deps.runtime, env: deps.env },
   );
 
   if (validated.already) {
@@ -328,7 +388,7 @@ function buildStripePagoExitosoReadResponse({ reserva, reservaId, paymentStatus 
   });
 }
 
-async function handleStripePagoExitosoReadOnly(req, res, pgPool, deps) {
+export async function handleStripePagoExitosoReadOnly(req, res, pgPool, deps) {
   try {
     if (!pgPool) {
       return jsonError(res, 503, 'DATABASE_URL no configurada — pgPool no disponible');
@@ -350,16 +410,6 @@ async function handleStripePagoExitosoReadOnly(req, res, pgPool, deps) {
       });
     }
 
-    let paymentStatus = null;
-    if (deps.stripeClient) {
-      try {
-        const session = await deps.stripeClient.checkout.sessions.retrieve(sessionId);
-        paymentStatus = String(session.payment_status || '').toLowerCase();
-      } catch (fetchErr) {
-        console.warn('[STRIPE PAGO-EXITOSO] no se pudo leer session:', fetchErr.message);
-      }
-    }
-
     const { rows } = await pgPool.query(
       `SELECT ${RESERVA_STRIPE_SELECT} FROM reservas
        WHERE stripe_checkout_session_id = $1
@@ -377,6 +427,34 @@ async function handleStripePagoExitosoReadOnly(req, res, pgPool, deps) {
       });
     }
 
+    let paymentStatus = null;
+    if (deps.stripeClient || deps.stripeConnectClient) {
+      try {
+        const route = await resolveStripeReturnAccount({
+          pgPool,
+          sedeId: reserva.sede_id,
+          runtime: deps.runtime,
+          env: deps.env,
+        });
+        const accountId = route.accountId || null;
+        const readerClient = route.mode === 'oauth' && deps.stripeConnectClient ? deps.stripeConnectClient : deps.stripeClient;
+        if (!readerClient) throw new Error('Stripe no configurado para leer la sesión');
+        const session = await readerClient.checkout.sessions.retrieve(
+          sessionId,
+          undefined,
+          accountId ? { stripeAccount: accountId } : undefined,
+        );
+        const metadataAccount = String(session?.metadata?.stripe_account_id ?? '').trim();
+        if ((accountId && metadataAccount && metadataAccount !== accountId) || (!accountId && metadataAccount)) {
+          console.warn('[STRIPE PAGO-EXITOSO] cuenta de sesión no coincide con la cuenta de la sede');
+        } else {
+          paymentStatus = String(session.payment_status || '').toLowerCase();
+        }
+      } catch (fetchErr) {
+        console.warn('[STRIPE PAGO-EXITOSO] no se pudo leer session:', fetchErr.message);
+      }
+    }
+
     return res.status(200).json(buildStripePagoExitosoReadResponse({
       reserva,
       reservaId: reserva.id,
@@ -389,18 +467,21 @@ async function handleStripePagoExitosoReadOnly(req, res, pgPool, deps) {
   }
 }
 
-async function handleStripeWebhook(req, res, pgPool, deps) {
+export async function handleStripeWebhook(req, res, pgPool, deps, { connect = false } = {}) {
   try {
     if (!pgPool) {
       return jsonError(res, 503, 'DATABASE_URL no configurada — pgPool no disponible');
     }
 
-    const webhookSecret = String(process.env.STRIPE_WEBHOOK_SECRET || '').trim();
+    const env = deps.env || process.env;
+    const secretName = connect ? 'STRIPE_CONNECT_WEBHOOK_SECRET' : 'STRIPE_WEBHOOK_SECRET';
+    const webhookSecret = String(env[secretName] || '').trim();
     if (!webhookSecret) {
-      return jsonError(res, 503, 'STRIPE_WEBHOOK_SECRET no configurado');
+      return jsonError(res, 503, `${secretName} no configurado`);
     }
 
-    if (!deps.stripeClient) {
+    const activeStripeClient = connect ? (deps.stripeConnectClient || deps.stripeClient) : deps.stripeClient;
+    if (!activeStripeClient) {
       return jsonError(res, 503, 'Stripe no configurado en el servidor');
     }
 
@@ -412,7 +493,7 @@ async function handleStripeWebhook(req, res, pgPool, deps) {
     const rawBody = req.rawBody ?? req.body;
     let event;
     try {
-      event = deps.stripeClient.webhooks.constructEvent(
+      event = activeStripeClient.webhooks.constructEvent(
         rawBody,
         signature,
         webhookSecret,
@@ -422,8 +503,60 @@ async function handleStripeWebhook(req, res, pgPool, deps) {
       return jsonError(res, 400, `Webhook Error: ${err.message}`);
     }
 
+    if (connect) {
+      const connectAccount = String(event.account || '').trim();
+      if (!connectAccount) {
+        return jsonError(res, 400, 'Webhook Connect sin event.account');
+      }
+      await verifyStripeAccountIsMapped({
+        pgPool,
+        accountId: connectAccount,
+        runtime: deps.runtime,
+        env,
+      });
+    } else if (String(event.account || '').trim()) {
+      return jsonError(res, 400, 'Webhook Connect no permitido en el endpoint legacy');
+    }
+
+    if (connect && ['application.deauthorized', 'account.application.deauthorized'].includes(event.type)) {
+      const result = await revokePaymentConnection(pgPool, {
+        provider: 'stripe',
+        accountId: String(event.account || '').trim(),
+        environment: paymentEnvironment(deps.runtime),
+        reason: 'DEAUTHORIZED',
+      });
+      return res.status(200).json({ ok: true, processed: true, type: event.type, revoked: result.revoked });
+    }
+
+    if (connect && event.type === 'account.updated') {
+      const account = event.data?.object || {};
+      if (account.id && String(account.id) !== String(event.account)) {
+        return jsonError(res, 409, 'La cuenta del evento no coincide con la cuenta actualizada');
+      }
+      const caps = account.capabilities && typeof account.capabilities === 'object' ? account.capabilities : {};
+      const mustRevoke = account.deauthorized === true
+        || account.charges_enabled === false
+        || account.payouts_enabled === false
+        || (caps.card_payments && caps.card_payments !== 'active')
+        || (caps.transfers && caps.transfers !== 'active');
+      if (mustRevoke) {
+        const revoked = await revokePaymentConnection(pgPool, {
+          provider: 'stripe',
+          accountId: String(event.account || '').trim(),
+          environment: paymentEnvironment(deps.runtime),
+          reason: 'ACCOUNT_NOT_READY',
+        });
+        return res.status(200).json({ ok: true, processed: true, type: event.type, revoked: revoked.revoked });
+      }
+      return res.status(200).json({ ok: true, received: true, type: event.type, processed: false, revoked: false });
+    }
+
     if (event.type === 'checkout.session.completed') {
-      const result = await procesarStripeCheckoutSession(pgPool, event.data.object, deps);
+      const result = await procesarStripeCheckoutSession(pgPool, event.data.object, {
+        ...deps,
+        stripeClient: activeStripeClient,
+        eventAccount: connect ? String(event.account || '').trim() : null,
+      });
       return res.status(200).json(result);
     }
 
@@ -435,8 +568,8 @@ async function handleStripeWebhook(req, res, pgPool, deps) {
 }
 
 export function mountStripeWebhookRoutes(app, deps) {
-  const { pgPool, stripeClient, sendWhatsAppConfirmation, supabase } = deps;
-  const handlerDeps = { stripeClient, sendWhatsAppConfirmation, supabase };
+  const { pgPool, stripeClient, stripeConnectClient, sendWhatsAppConfirmation, supabase, runtime, env } = deps;
+  const handlerDeps = { stripeClient, stripeConnectClient, sendWhatsAppConfirmation, supabase, runtime, env };
 
   app.get('/api/webhooks/stripe', (_req, res) => {
     res.status(200).json({ ok: true, service: 'stripe-webhook' });
@@ -444,6 +577,14 @@ export function mountStripeWebhookRoutes(app, deps) {
 
   app.post('/api/webhooks/stripe', (req, res) => {
     void handleStripeWebhook(req, res, pgPool, handlerDeps);
+  });
+
+  app.get('/api/webhooks/stripe/connect', (_req, res) => {
+    res.status(200).json({ ok: true, service: 'stripe-connect-webhook' });
+  });
+
+  app.post('/api/webhooks/stripe/connect', (req, res) => {
+    void handleStripeWebhook(req, res, pgPool, handlerDeps, { connect: true });
   });
 
   app.get('/api/pago-exitoso-stripe', (req, res) => {
