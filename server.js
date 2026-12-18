@@ -323,6 +323,7 @@ import {
 } from './lib/rateLimit.js';
 import { toStripeMinorUnits, normalizeStripeCurrency } from './lib/stripe/stripeAmount.js';
 import { refreshPaymentConnection } from './lib/paymentConnectionLifecycle.js';
+import { readRankingCompetitionDivision, rankingTournamentMatchesDivision } from './lib/rankingCompetitionDivision.js';
 import { assertStripeConnectWebhookSecret, resolvePaymentRouteForCheckout, stripeAccountRequestOptions, stripeConnectTestSecret } from './lib/paymentCheckoutRouting.js';
 import { isSolicitudPendienteActiva } from './lib/solicitudesPartidoHorario.js';
 import { mountReservaQrRoutes } from './routes/reservaQr.js';
@@ -2661,6 +2662,7 @@ app.get('/api/rankings', async (req, res) => {
   const { scope = 'internacional', sede_id, categoria } = req.query;
 
   try {
+    const division = readRankingCompetitionDivision(req.query.tipo_competencia);
     // 1. Load finalizado torneos filtered by scope
     const SCOPE_NIVELES = {
       local:         ['club', 'club_oficial', 'club_no_oficial'],
@@ -2671,7 +2673,7 @@ app.get('/api/rankings', async (req, res) => {
 
     let torneosQuery = supabaseAdmin
       .from('torneos')
-      .select('id,sede_id,nivel_torneo,nombre,plan_nations,fecha_inicio,horas_revelar_equipos,es_prueba')
+      .select('id,sede_id,nivel_torneo,nombre,plan_nations,fecha_inicio,horas_revelar_equipos,es_prueba' + (division ? ',tipo_competencia,tipo_torneo_genero,genero_competencia,genero' : ''))
       .eq('estado', 'finalizado')
       .in('nivel_torneo', nivelesPermitidos);
 
@@ -2683,8 +2685,9 @@ app.get('/api/rankings', async (req, res) => {
     if (errT) throw errT;
     if (!torneos?.length) return res.json([]);
 
-    const aprobaciones = await fetchNationsApprovalMap(supabaseAdmin, torneos.map(t=>t.id));
-    const torneoIds = torneos.filter(t=>rankingTournamentEligible(t)&&isNationsPublicRevealed(t,Date.now(),aprobaciones.get(Number(t.id))===true)).map(t => t.id);
+    const categoryTorneos = torneos.filter(t => rankingTournamentMatchesDivision(t, division));
+    const aprobaciones = await fetchNationsApprovalMap(supabaseAdmin, categoryTorneos.map(t=>t.id));
+    const torneoIds = categoryTorneos.filter(t=>rankingTournamentEligible(t)&&isNationsPublicRevealed(t,Date.now(),aprobaciones.get(Number(t.id))===true)).map(t => t.id);
     if(!torneoIds.length)return res.json([]);
 
     // 2. Load tabla_puntos for those torneos
