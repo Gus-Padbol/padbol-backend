@@ -32,6 +32,8 @@ import { mapScoreboardJugadoresTempPublic } from '../lib/scoreboardPublic.js';
 import {
   assertScoreboardMutable,
   assertScoreboardScoringActive,
+  assertScoreboardUndoAllowed,
+  isScoreboardTerminated,
   resolveScoreboardByControlToken,
 } from '../src/scoreboard/scoreboardControlAuth.js';
 import {
@@ -541,13 +543,25 @@ export function mountScoreboardRoutes(app, {
     return enrichPartidoWithVenue(supabaseAdmin, saved, publicLineupPool);
   }
 
+  function finalUndoClock(partido) {
+    if (!isScoreboardTerminated(partido?.estado)) return null;
+    // Keep elapsed play time frozen at the final point. Restart from now, never
+    // from a historical start timestamp (which would count the finished interval).
+    return {
+      cronometro_inicio: new Date().toISOString(),
+      cronometro_pausado: false,
+      cronometro_segundos: Math.max(0, Math.floor(Number(partido.cronometro_segundos) || 0)),
+    };
+  }
+
   async function handleUndo(partido, context) {
     const tracked=await tryGamesMutation(partido,'undo',context);if(tracked)return tracked;
-    assertScoreboardScoringActive(partido);
+    assertScoreboardUndoAllowed(partido);
     await assertScoreboardScoringSupported(supabaseAdmin, partido);
     if (!Array.isArray(partido.historial_puntos) || partido.historial_puntos.length === 0) {
       throw Object.assign(new Error('No hay puntos para deshacer'), { status: 400 });
     }
+    const finalClock = finalUndoClock(partido);
     const expectedUpdatedAt = partido.updated_at;
     const entry = await fetchUltimoHistorialPunto(supabaseAdmin, partido.id);
     if (!entry) {
@@ -557,28 +571,32 @@ export function mountScoreboardRoutes(app, {
     }
     assertLatestHistoryMatchesSnapshot(partido, entry);
     applyHistorialPuntoSnapshot(partido, entry);
+    if (finalClock) Object.assign(partido, finalClock);
     partido.historial_puntos = [];
     return saveAndEmit(partido, expectedUpdatedAt, { kind: 'undo', historyId: entry.id });
   }
 
   async function handleDeshacer(partido, context) {
     const tracked=await tryGamesMutation(partido,'undo',context);if(tracked)return tracked;
-    assertScoreboardScoringActive(partido);
+    assertScoreboardUndoAllowed(partido);
     await assertScoreboardScoringSupported(supabaseAdmin, partido);
     if (!Array.isArray(partido.historial_puntos) || partido.historial_puntos.length === 0) {
       throw Object.assign(new Error('No hay puntos para deshacer'), { status: 400 });
     }
+    const finalClock = finalUndoClock(partido);
     const entry = await fetchUltimoHistorialPunto(supabaseAdmin, partido.id);
     if (entry) {
       const expectedUpdatedAt = partido.updated_at;
       assertLatestHistoryMatchesSnapshot(partido, entry);
       applyHistorialPuntoSnapshot(partido, entry);
+      if (finalClock) Object.assign(partido, finalClock);
       partido.historial_puntos = [];
       return saveAndEmit(partido, expectedUpdatedAt, { kind: 'undo', historyId: entry.id });
     }
     // Older markers can have the embedded snapshot without an external row.
     const expectedUpdatedAt = partido.updated_at;
     deshacerPunto(partido);
+    if (finalClock) Object.assign(partido, finalClock);
     return saveAndEmit(partido, expectedUpdatedAt);
   }
 
