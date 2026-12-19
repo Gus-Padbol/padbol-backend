@@ -10,6 +10,7 @@ import {runGamesMutation} from '../lib/torneos/nationsGamesMutationTransaction.j
 import {isScoreboardReadId} from '../lib/scoreboardReadId.js';
 import { installScoreboardWatchRoutes } from '../src/scoreboard/scoreboardWatchRoutes.js';
 import { validatePartialCorrection } from '../src/scoreboard/scoreboardPartialCorrection.js';
+import { canCorrectFinalScore, validateFinalCorrection } from '../src/scoreboard/scoreboardFinalCorrection.js';
 import { installScoreboardSuspensionRoutesCandidate } from '../src/scoreboard/scoreboardSuspensionRoutesCandidate.js';
 import {assertNationsScoreboardAudience,safeNationsScoreboardProjection} from '../lib/torneos/nationsPublicAccess.js';
 import {
@@ -1014,7 +1015,7 @@ export function mountScoreboardRoutes(app, {
       }
       const partido = await fetchPartido(supabaseAdmin, req.params.id);
       await assertNationsScoreboardRead(req,partido);
-      return res.json({ ...(await enrichPartidoWithVenue(supabaseAdmin, partido, publicLineupPool)), scoreboard_suspension_candidate_enabled: scoreboardSuspensionCandidateEnabled === true, scoreboard_suspension_resume_enabled: scoreboardSuspensionRecoveryEnabled === true || scoreboardSuspensionCandidateEnabled === true, scoreboard_partial_correction_enabled: true });
+      return res.json({ ...(await enrichPartidoWithVenue(supabaseAdmin, partido, publicLineupPool)), scoreboard_suspension_candidate_enabled: scoreboardSuspensionCandidateEnabled === true, scoreboard_suspension_resume_enabled: scoreboardSuspensionRecoveryEnabled === true || scoreboardSuspensionCandidateEnabled === true, scoreboard_partial_correction_enabled: true, scoreboard_final_correction_enabled: canCorrectFinalScore(partido) });
     } catch (err) {
       const st = err.status || 500;
       console.error('❌ GET /api/scoreboard/partidos/:id:', err.message);
@@ -1029,12 +1030,16 @@ export function mountScoreboardRoutes(app, {
       const marker = await fetchPartido(supabaseAdmin, req.params.id);
       assertCanControlScoreboard(await resolveAuthRole(auth.user, { fetchUserRoleRowForAuthUser, legacySuperAdminEmails }), marker.sede_id);
       await assertScoreboardScoringSupported(supabaseAdmin, marker);
-      const input = marker.casual_scoring_policy ? validateCasualPartialCorrection(marker, req.body) : validatePartialCorrection(req.body);
-      const correctionArgs = { p_id: marker.id, p_expected: input.updatedAt, p_actor: auth.user.id, p_reason: input.reason, p_score: input.state };
-      const { data, error } = marker.casual_scoring_policy
+      const finish = req.body?.finish === true;
+      const input = finish ? validateFinalCorrection(marker, req.body) : marker.casual_scoring_policy ? validateCasualPartialCorrection(marker, req.body) : validatePartialCorrection(req.body);
+      const correctionArgs = { p_id: marker.id, p_expected: input.updatedAt, p_actor: auth.user.id, p_reason: input.reason, p_score: finish ? {...input.state,estado:'terminado'} : input.state };
+      // The final branch locks and validates the current immutable config inside
+      // this same RPC, together with clock, audit and undo-history persistence.
+      const { data, error } = marker.casual_scoring_policy && !finish
         ? await commitCasualPartialCorrection(supabaseAdmin, marker, correctionArgs)
         : await supabaseAdmin.rpc('scoreboard_correct_partial', correctionArgs);
       if (error?.code === '55000') return res.status(409).json({error:'El partido no permite corregir el parcial en su estado actual.'});
+      if (error?.code === '22023') return res.status(400).json({error:'Revisa los sets y las reglas del resultado.'});
       if (error) throw error;
       if (!data) return res.status(409).json({error:'El marcador cambió. Actualiza y revisa antes de confirmar.'});
       try { await emitScoreboardUpdate(io, data.id, data, supabaseAdmin, publicLineupPool); } catch { /* polling can recover */ }
