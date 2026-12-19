@@ -67,6 +67,7 @@ const PERFIL_PUBLICO_COLUMNS = [
   'lateralidad',
   'posicion_cancha',
   'pais',
+  'localidad',
   'email',
   'deportes',
 ].join(', ');
@@ -327,13 +328,14 @@ export async function buildPublicPerfilPayloadPg(pgPool, identifier) {
     apellido: perfil.apellido ?? null,
     apodo: perfil.apodo ?? null,
     nombre_saludo: perfil.nombre_saludo ?? null,
-    username: perfil.username ?? perfil.alias ?? null,
+    username: String(perfil.username||'').trim()||String(perfil.alias||'').trim()||null,
     foto_url: perfil.foto_url ?? null,
     nivel: perfil.nivel ?? null,
     lateralidad: perfil.lateralidad ?? null,
     mano_preferida: mapManoPreferida(perfil),
     posicion_cancha: mapPosicionCancha(perfil),
     pais: perfil.pais ?? null,
+    localidad: perfil.localidad ?? null,
     deportes,
     deporte_principal: deportes[0] ?? null,
     estadisticas: {

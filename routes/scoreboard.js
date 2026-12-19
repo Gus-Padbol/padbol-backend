@@ -172,7 +172,7 @@ function parseSlotQr(raw) {
 }
 
 function isPartidoActivo(estado) {
-  return String(estado ?? '').toLowerCase() !== 'terminado';
+  return !isScoreboardEstadoTerminado(estado);
 }
 
 function isScoreboardEstadoTerminado(estado) {
@@ -1071,7 +1071,16 @@ export function mountScoreboardRoutes(app, {
       assertCanControlScoreboard(role, partido.sede_id);
 
       const body = req.body ?? {};
-      const patch = { ...pickColorUniformes(body), ...pickScoreboardPresentationPatch(body) };
+      // Close the already finished result using the existing terminal lifecycle.
+      // This never edits scores, history, clock, links or tournament effects.
+      const closing=Object.hasOwn(body,'close_result');
+      if(closing){
+        if(body.close_result!==true||Object.keys(body).some(key=>!['close_result','expected_updated_at'].includes(key))||!Object.hasOwn(body,'expected_updated_at'))return res.status(400).json({error:'Solicitud de cierre inválida'});
+        if(partido.estado==='finalizado')return res.json(await enrichPartidoWithVenue(supabaseAdmin,partido,publicLineupPool));
+        if(partido.estado!=='terminado')return res.status(409).json({error:'Sólo se puede cerrar un resultado terminado.'});
+        if(body.expected_updated_at!==(partido.updated_at??null))return res.status(409).json({error:'El resultado cambió. Actualizá y revisalo antes de cerrar.'});
+      }
+      const patch = closing?{estado:'finalizado'}:{ ...pickColorUniformes(body), ...pickScoreboardPresentationPatch(body) };
 
       const passthrough = [
         'equipo_a_nombre', 'equipo_b_nombre', 'equipo_a_jugadores', 'equipo_b_jugadores',
@@ -1102,6 +1111,7 @@ export function mountScoreboardRoutes(app, {
         .from('scoreboard_partidos')
         .update({ ...patch, updated_at: nextTime })
         .eq('id', partido.id);
+      if(closing)update=update.eq('sede_id',partido.sede_id).eq('estado','terminado');
       update = partido.updated_at == null ? update.is('updated_at', null) : update.eq('updated_at', partido.updated_at);
       const { data, error } = await update
         .select(SCOREBOARD_PARTIDO_SELECT)
