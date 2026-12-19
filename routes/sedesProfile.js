@@ -14,6 +14,7 @@ import { fetchSedeUpcomingPartidos } from './partidos.js';
 import { SEDE_PERFIL_SELECT, buildSedePagosIndicadores, pickPublicSedeRow } from '../utils/sedePublicSelect.js';
 import { filterSedePatchForRole, requireSedeAdminForId } from '../lib/authAccess.js';
 import { mapTorneoPublicRow, TORNEO_PUBLIC_SELECT } from '../lib/dto/legacyPublic.js';
+import { pickPublicManualVenueLocation } from '../lib/miSedeSettings.js';
 
 function parseSedeId(raw) {
   const sedeId = parseInt(raw, 10);
@@ -130,6 +131,7 @@ export function mountSedesProfileRoutes(app, {
   fetchUserRoleRowForAuthUser,
   legacySuperAdminEmails = [],
   decorateVisibleSedeCovers = async rows => rows,
+  readManualVenueLocation = async () => null,
 }) {
   /** Sesión opcional: lectura pública; con Bearer se enriquecen flags en partidos. */
   async function optionalAuthUser(req) {
@@ -162,9 +164,10 @@ export function mountSedesProfileRoutes(app, {
       // Both enrichments start from the already-authorized same venue row and
       // are independent. Resolve them concurrently, then merge only confirmed
       // fields; the sport-specific hub hero still runs after the catalog choice.
-      const [catalogRows, coverRows] = await Promise.all([
+      const [catalogRows, coverRows, manualLocation] = await Promise.all([
         enrichSedesWithCourtCatalog(supabaseAdmin, [sede]),
         decorateVisibleSedeCovers([sede]),
+        readManualVenueLocation(sedeId),
       ]);
       const withCatalog = catalogRows?.[0] || sede;
       const coverRow = coverRows?.[0];
@@ -208,6 +211,7 @@ export function mountSedesProfileRoutes(app, {
         canchas_count: canchasCount,
         deportes_disponibles: deportesDisponibles,
         coords,
+        ubicacion_manual: pickPublicManualVenueLocation(manualLocation,sedeEnriched),
       });
     } catch (err) {
       console.error('❌ Error GET /api/sedes/:id/perfil:', err.message);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mountSedesProfileRoutes} from './sedesProfile.js';
 
 test('venue profile starts court catalog and cover enrichment together after authorization', async () => {
-  const sede = {id: 7, nombre: 'Sede QA', es_prueba: false, cantidad_canchas: 1, deportes_disponibles: ['padbol'], foto_portada: 'https://legacy.example/cover'};
+  const sede = {id: 7, nombre: 'Sede QA', es_prueba: false, cantidad_canchas: 1, deportes_disponibles: ['padbol'], foto_portada: 'https://legacy.example/cover',latitud:-34.92,longitud:-57.95};
   let releaseCanchas;
   const canchasGate = new Promise((resolve) => { releaseCanchas = resolve; });
   let coverStarted = false;
@@ -26,6 +26,7 @@ test('venue profile starts court catalog and cover enrichment together after aut
     supabase, supabaseAdmin, qaCatalogAudience:async()=>null,
     getAuthenticatedUser:async()=>({user:null}), fetchUserRoleRowForAuthUser:async()=>null,
     decorateVisibleSedeCovers:async(rows)=>{coverStarted=true;return rows.map(row=>({...row,foto_portada:'https://signed.example/cover',cover_qa_expires_in:300}));},
+    readManualVenueLocation:async id=>{assert.equal(id,7);return{latitud:-34.92,longitud:-57.95,indicaciones:'Entrada QA'};},
   });
   const res = {code:200, set(){}, status(code){this.code=code;return this;}, json(body){this.body=body;return this;}};
   const pending = handler({params:{id:'7'}}, res);
@@ -38,4 +39,5 @@ test('venue profile starts court catalog and cover enrichment together after aut
   assert.equal(res.body.foto_portada, 'https://signed.example/cover');
   assert.equal(res.body.sede.canchas_activas.length, 1);
   assert.deepEqual(res.body.sede.deportes_disponibles, ['tenis']);
+  assert.deepEqual(res.body.ubicacion_manual,{latitud:-34.92,longitud:-57.95,indicaciones:'Entrada QA'});
 });

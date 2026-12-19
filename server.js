@@ -176,6 +176,7 @@ import { reservaHoraInicioFromRow, reservaHoraFinFromRow, reservaMatchesSede } f
 import { createClasesRouter } from './routes/clases.js';
 import { registerModuloClasesRoutes } from './lib/moduloClases.js';
 import { mountSedesProfileRoutes } from './routes/sedesProfile.js';
+import { miSedeSettingsEnabled, readMiSedeSettings } from './lib/miSedeSettingsStore.js';
 import {createSedeCoverBodyGate,mountSedeCoverQa} from './routes/sedeCoverQa.js';
 import {createQaClubReservaActionsStore} from './lib/clubReservaActionsQa.js';
 import {mountClubReservaActionsQaRoutes} from './routes/clubReservaActionsQa.js';
@@ -1330,6 +1331,7 @@ app.get('/api/sedes', async (req, res) => {
 });
 
 mountSedesProfileRoutes(app, {
+  readManualVenueLocation: miSedeSettingsEnabled() ? async id => (await readMiSedeSettings(createQaGuardedPool(pgPool,{runtime,env:process.env}),id)).settings.ubicacion_manual : undefined,
   decorateVisibleSedeCovers:qaSedeCover?.decorateVisible,
   qaCatalogAudience,
   supabase,
