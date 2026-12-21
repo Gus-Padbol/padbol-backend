@@ -1,3 +1,4 @@
+import {qaManualCancellationCreditAmount,isQaManualCancellation} from './lib/qaManualCancellationCredit.js';
 import {mountQaInscriptionCreateRoutes} from './routes/qaInscriptionCreate.js';
 import { decoratePlayerTournamentPresentation } from './lib/torneos/playerTournamentPresentation.js';
 import {readOwnTournamentCatalogIds} from './lib/torneos/playerOwnedTournamentCatalog.js';
@@ -3357,16 +3358,23 @@ app.post('/api/cancelar-reserva', reservasWriteRateLimit, async (req, res) => {
       ? String(reserva.email).trim().toLowerCase()
       : String(user.email || '').trim().toLowerCase();
 
-    // Mark as cancelled
-    const { data: cancelled, error: updateErr } = await supabaseAdmin
+    // Mark as cancelled; in QA a concurrent manual collection must be reread.
+    const guardManualCredit = Boolean(qaAgendaRead && isQaManualCancellation(reserva));
+    let cancellationUpdate = supabaseAdmin
       .from('reservas')
       .update({ estado: 'cancelada',...(qaAgendaRead?await qaAgendaRead.cancellationPatch({user,reserva,hoursUntilStart:horasHasta}):{}) })
       .eq('id', reservaId)
-      .or('estado.is.null,estado.neq.cancelada')
-      .select('id')
-      .maybeSingle();
+      .or('estado.is.null,estado.neq.cancelada');
+    if (guardManualCredit) for (const field of ['precio','monto_pagado','pago_estado','payment_provider']) {
+      cancellationUpdate = reserva[field] == null
+        ? cancellationUpdate.is(field, null)
+        : cancellationUpdate.eq(field, reserva[field]);
+    }
+    const { data: cancelled, error: updateErr } = await cancellationUpdate.select('id').maybeSingle();
     if (updateErr) throw updateErr;
-    if (!cancelled) return res.status(409).json({ error: 'La reserva ya está cancelada' });
+    if (!cancelled) return res.status(409).json({ error: guardManualCredit
+      ? 'La reserva cambió o ya está cancelada. Actualiza sus datos antes de reintentar.'
+      : 'La reserva ya está cancelada' });
 
     let padcoinsParticipacionReversal = null;
     try {
@@ -3433,9 +3441,11 @@ app.post('/api/cancelar-reserva', reservasWriteRateLimit, async (req, res) => {
       }
     }
 
-    // Credit if eligible
+    // QA manual cancellations can only return an amount actually recorded as paid.
+    // Outside the attested QA runtime, preserve the existing credit policy.
+    const creditAmount = qaAgendaRead ? qaManualCancellationCreditAmount(reserva) : reserva.precio;
     let credito = null;
-    if (eligibleForCredit && reserva.precio > 0 && reservaEmail) {
+    if (eligibleForCredit && creditAmount > 0 && reservaEmail) {
       // Look up sede_id by name
       const { data: sedeRow } = await supabaseAdmin
         .from('sedes')
@@ -3450,7 +3460,7 @@ app.post('/api/cancelar-reserva', reservasWriteRateLimit, async (req, res) => {
         .from('creditos')
         .insert([{
           email: reservaEmail,
-          monto: reserva.precio,
+          monto: creditAmount,
           sede_id: sedeRow?.id || null,
           vence_at: venceAt.toISOString(),
           usado: false,
@@ -3468,7 +3478,7 @@ app.post('/api/cancelar-reserva', reservasWriteRateLimit, async (req, res) => {
       const to     = `whatsapp:+${digits}`;
       const creditLine = credito !== null
         ? `\n💳 Se acreditaron $${Number(credito.monto).toLocaleString('es-AR')} en tu cuenta (válido 30 días).`
-        : '\n⏱ La cancelación fue realizada con menos de 24hs de anticipación — no genera crédito.';
+        : eligibleForCredit ? '\nNo se generó crédito por esta cancelación.' : '\n⏱ La cancelación fue realizada con 24hs o menos de anticipación — no genera crédito.';
 
       const body =
 `❌ *Reserva cancelada*
