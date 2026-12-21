@@ -17,3 +17,10 @@ Referencias verificadas:
 - Contrato nativo contrastado: `src/lib/approvedTournamentPush.cjs` del repositorio canónico `padbol-match-native-canonical`.
 
 Los tickets/receipts del proveedor y la lectura humana son evidencias diferentes; los tests locales no acreditan ninguna de ellas.
+
+
+## Reloj propio, separado del consentimiento
+
+La ruta existente de preferencias puede recibir un PATCH que contenga únicamente timeZone. Su extensión sólo se construye en QA y mantiene la atestación exacta de conexión, proyecto, servicio y flags apagados. Toma el usuario del Bearer, bloquea su fila existente y cambia únicamente time_zone; no inserta filas, toca los booleanos de marketing/transaccionales ni acepta otro actor en el cuerpo. Un cuerpo que mezcle reloj y consentimientos se rechaza antes de escribir. La ausencia del campo o de preferencias conservadas deja la capacidad no disponible.
+
+El GET legado mantiene sus campos; en QA agrega timeZone/timeZoneWritable únicamente mediante la lectura verificada del metadato. El cliente nativo sólo usa esa capacidad para un jugador con opt-in previo. No hay escritura remota verificada todavía: la migración continúa sin aplicar, se deben inspeccionar los triggers reales antes de activarla, y producción conserva el flujo anterior.
