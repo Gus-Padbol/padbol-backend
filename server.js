@@ -110,7 +110,7 @@ import {readCrmSupportImapConfig, createCrmSupportSender, routeCrmEmailSender, C
 import { formSubmissionToCrmIngest } from './lib/crmInboundForm.js';
 import { mountReleaseRoutes } from './lib/releaseServices.js';
 import { mountWebPushRoutes } from './routes/webPush.js';
-import { createWebPushService, createVapidSender } from './lib/webPushNotifications.js';
+import { crmWebPushServiceForRuntime } from './lib/crmLeadNotificationTransport.js';
 import { createAgendaBootstrap, AGENDA_FLAG } from './lib/crmAgendaBootstrap.js';
 import { createProfilePhotoGate } from './lib/profilePhotoGate.js';
 import { createContentDesignsBodyGate } from './lib/contentDesignsBodyGate.js';
@@ -2190,12 +2190,12 @@ const vapidPublic = String(process.env.VAPID_PUBLIC_KEY || '').trim();
 const vapidPrivate = String(process.env.VAPID_PRIVATE_KEY || '').trim();
 // Se monta siempre: sin claves la configuracion responde "enabled: false" y el
 // navegador muestra la instruccion, en lugar de dar 404.
-const webPushService = (vapidPublic && vapidPrivate && pgPool)
-  ? createWebPushService({ pool: pgPool, send: createVapidSender({ publicKey: vapidPublic, privateKey: vapidPrivate,
-      subject: process.env.VAPID_SUBJECT || 'mailto:soporte@padbol.com' }) })
-  : null;
+const webPushService = crmWebPushServiceForRuntime({
+  runtime, vapidPublic, vapidPrivate, pgPool,
+  subject: process.env.VAPID_SUBJECT || 'mailto:soporte@padbol.com',
+});
 mountWebPushRoutes(app, { authUserFromBearer, webPush: webPushService, publicKey: vapidPublic || null });
-leadNotifications = createLeadNotificationService({ db: supabaseAdmin, webPush: webPushService });
+leadNotifications = createLeadNotificationService({ db: supabaseAdmin, webPush: webPushService, runtime });
 // Agenda programada: montaje con compuerta NUEVA, apagada por defecto. No arranca nada sin flag.
 let agendaBootstrap = null;
 if (String(process.env[AGENDA_FLAG] || '').toLowerCase() === 'true'
