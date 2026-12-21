@@ -998,6 +998,7 @@ if (!qaCommercialCore.enabled) initializeCommercialRollout({
   emailSender: crmEmailSender,
   resolveTrustedSuperadmin: createCommercialSuperadminResolver(supabaseAdmin),
   onNewLead: event => leadNotifications?.notifyExisting(event.conversationId, 'form'),
+  leadAnalyzer: crmLeadAnalyzer,
   legacyBootstrap: initializeCommercialCases,
 });
 
