@@ -1,5 +1,6 @@
 import multer from 'multer';
 import { requireAdminUser, requireContentEditorUser, requireSuperAdminUser } from '../lib/authAccess.js';
+import { mountSuperadminResumenRoutes } from './superadminResumen.js';
 
 const ACTIVE_RESERVATION_STATES = new Set(['confirmada', 'completada', 'pagada', 'finalizada']);
 
@@ -38,12 +39,26 @@ async function rowsOrThrow(query) {
   return Array.isArray(data) ? data : [];
 }
 
+async function profilesForAnalytics(supabaseAdmin) {
+  const primary = await supabaseAdmin.from('jugadores_perfil').select('id,created_at,es_prueba');
+  if (!primary.error) {
+    if (!Array.isArray(primary.data)) throw new Error('Respuesta inválida de perfiles');
+    return { rows: primary.data, testFlagAvailable: true };
+  }
+  const message = String(primary.error.message || '');
+  if (!/es_prueba/i.test(message) || !/does not exist|not found|schema cache/i.test(message)) throw primary.error;
+  const fallback = await supabaseAdmin.from('jugadores_perfil').select('id,created_at');
+  if (fallback.error) throw fallback.error;
+  if (!Array.isArray(fallback.data)) throw new Error('Respuesta inválida de perfiles');
+  return { rows: fallback.data, testFlagAvailable: false };
+}
+
 export async function buildGlobalAdminAnalytics(supabaseAdmin, now = new Date()) {
   const monthStart = startOfCurrentMonthIso(now);
   const today = now.toISOString().slice(0,10);
   const thirtyDaysStart = new Date(now.getTime()-29*86400000).toISOString().slice(0,10);
-  const [profiles, activeVenues, tournaments, recentReservations, venues, courts] = await Promise.all([
-    rowsOrThrow(supabaseAdmin.from('jugadores_perfil').select('id,created_at,es_prueba')),
+  const [profileRead, activeVenues, tournaments, recentReservations, venues, courts] = await Promise.all([
+    profilesForAnalytics(supabaseAdmin),
     rowsOrThrow(supabaseAdmin.from('sedes').select('id,pais,licencia_activa,numero_licencia,es_prueba')),
     rowsOrThrow(supabaseAdmin.from('torneos').select('id,deporte,estado,fecha_fin,es_prueba')),
     rowsOrThrow(supabaseAdmin.from('reservas').select('id,estado,fecha,created_at,deporte,cancha_id,sede_id')),
@@ -51,7 +66,8 @@ export async function buildGlobalAdminAnalytics(supabaseAdmin, now = new Date())
     optionalRows(supabaseAdmin.from('canchas').select('id,deporte')),
   ]);
 
-  const eligibleProfiles = profiles.filter(row => row.es_prueba !== true);
+  const profiles = profileRead.rows;
+  const eligibleProfiles = profileRead.testFlagAvailable ? profiles.filter(row => row.es_prueba !== true) : profiles;
   const newProfiles = eligibleProfiles.filter((row) => String(row?.created_at || '') >= monthStart).length;
   const qaVenueIds = new Set(venues.filter(v => v.es_prueba === true).map(v => String(v.id)));
   const activeVenueRows = activeVenues.filter((row) => row.es_prueba !== true && row.licencia_activa === true && String(row.numero_licencia ?? '').trim() !== '');
@@ -280,5 +296,12 @@ app.use('/api/hub-deporte-config/foto', (err, req, res, next) => {
     } catch (error) {
       return res.status(error?.status || 500).json({ error: error?.message || 'No se pudo guardar la tarjeta del Hub' });
     }
+  });
+
+  mountSuperadminResumenRoutes(app, {
+    supabaseAdmin,
+    getAuthenticatedUser,
+    fetchUserRoleRowForAuthUser,
+    legacySuperAdminEmails,
   });
 }
