@@ -117,6 +117,8 @@ function checkNodeRuntime(version = process.versions.node) {
 function preflight() {
   checkNodeRuntime();
   const cwd = fs.realpathSync(process.cwd());
+  // The test suites import services separately; also validate the real entrypoint.
+  execFileSync(process.execPath, ['--check', path.join(cwd, 'server.js')], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
   const canonical = fs.realpathSync(EXPECTED_ROOT);
   // Ensure the reviewed script is the one from the checkout being validated.
   assert.equal(fs.realpathSync(path.dirname(__dirname)), cwd, 'Deploy bloqueado: script y checkout diferentes');

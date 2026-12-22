@@ -128,6 +128,7 @@ import { reservaHoraInicioFromRow, reservaHoraFinFromRow, reservaMatchesSede } f
 import { createClasesRouter } from './routes/clases.js';
 import { registerModuloClasesRoutes } from './lib/moduloClases.js';
 import { mountSedesProfileRoutes } from './routes/sedesProfile.js';
+import { mountPlayerSedeProductionPort } from './lib/playerSedeProductionMount.js';
 import { mountSurgeRoutes } from './routes/surge.js';
 import { mountCanchasRoutes } from './routes/canchas.js';
 import { mountRankingsLeaderboardRoutes } from './routes/rankingsLeaderboard.js';
@@ -5325,6 +5326,9 @@ checkinRouter.post('/verificar', async (req, res) => {
 });
 
 app.use('/api/checkin', checkinRouter);
+
+// PRODUCTION165: explicit Player/Sede production composition (feature flag OFF by default).
+mountPlayerSedeProductionPort(app, { pgPool, supabaseAdmin, getAuthenticatedUser, fetchUserRoleRowForAuthUser, qaCatalogAudience, env: process.env });
 
 app.use((_req, res) => {
   res.status(404).json({ ok: false, error: 'Ruta no encontrada' });
