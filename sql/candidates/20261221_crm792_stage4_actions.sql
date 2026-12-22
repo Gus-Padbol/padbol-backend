@@ -4,7 +4,7 @@
 begin;
 create or replace function public.crm_commercial_team_refer(p_actor uuid,p_superadmin boolean,p_type text,p_case uuid,p_to text,p_why text,p_note text) returns jsonb
 language plpgsql set search_path=pg_catalog,public as $$
-declare v_conv uuid;v_assigned uuid;v_activity uuid;v_author text;v_to text:=btrim(coalesce(p_to,''));v_why text:=btrim(coalesce(p_why,''));v_note text:=btrim(coalesce(p_note,''));
+declare v_conv uuid;v_assigned uuid;v_activity uuid;v_author text:=p_actor::text;v_next_step text;v_to text:=btrim(coalesce(p_to,''));v_why text:=btrim(coalesce(p_why,''));v_note text:=btrim(coalesce(p_note,''));
 begin
  if p_actor is null or p_type not in ('form','whatsapp') or v_to='' or length(v_to)>200 or v_why='' or length(v_why)>200 or length(v_note)>2000 then raise exception 'invalid referral'; end if;
  if p_type='whatsapp' then select conversation_id into v_conv from public.crm_commercial_cases where id=p_case; else v_conv:=p_case; end if;
@@ -17,9 +17,9 @@ begin
   select assigned_user_id into v_assigned from public.crm_commercial_form_cases where conversation_id=p_case and public.crm_commercial_form_is_allowed(p_case) for update;
  end if;
  if v_assigned is null or not public.crm_commercial_team_case_allowed(p_actor,p_superadmin,v_assigned) then raise exception 'case unavailable'; end if;
+ v_next_step:=nullif(v_note,'');
  update public.crm_conversations set estado='derivado',derivado=true,operador=v_to where id=v_conv;
- select coalesce(nullif(lower(coalesce(u.email,'')),''),p_actor::text) into v_author from auth.users u where u.id=p_actor;
- insert into public.crm_activities(contact_id,conversation_id,activity_type,summary,outcome,next_step,author) select c.contact_id,c.id,'note',v_why,'derivado',v_note,coalesce(v_author,p_actor::text) from public.crm_conversations c where c.id=v_conv returning id into v_activity;
+ insert into public.crm_activities(contact_id,conversation_id,activity_type,summary,outcome,next_step,author) select c.contact_id,c.id,'note',v_why,'derivado',v_next_step,coalesce(v_author,p_actor::text) from public.crm_conversations c where c.id=v_conv returning id into v_activity;
  insert into public.crm_commercial_team_audit(actor_id,action,subject_id,details) values(p_actor,'case_referred',p_case,jsonb_build_object('to',v_to,'why',v_why,'note',v_note,'activityId',v_activity,'channel',p_type,'conversationId',v_conv));
  return jsonb_build_object('state','derivado','to',v_to,'why',v_why,'note',v_note,'activityId',v_activity,'conversationId',v_conv);
 end $$;
