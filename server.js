@@ -77,9 +77,11 @@ import { CRM_EMAIL_PROVIDER_PATH, createCrmEmailReturn, registerCrmEmailProvider
 import { createCrmEmailReturnQueue } from './lib/crmEmailReturnQueue.js';
 import { createMetaDailyMonitor } from './lib/contentMetaMonitor.js';
 import { createWhatsappMetaQaStartupCheck } from './lib/whatsappMetaStartupCheck.js';
+import { createCommercialChannelProbe } from './lib/crmCommercialChannelProbe.js';
 import { createWhatsappQaSandboxServiceFactory } from './lib/whatsappQaSandboxSend.js';
 import { createCrmWhatsappManualSender } from './lib/crmWhatsappManualSender.js';
 import { initializeCommercialRollout } from './lib/crmCommercialTeamBootstrap.js';
+import { translateCrmMessage } from './lib/crmTranslation.js';
 import { createCommercialSuperadminResolver } from './lib/crmCommercialTeamSuperadmin.js';
 
 // The previous production baseline had no commercial-cases bootstrap. Keep that
@@ -383,6 +385,7 @@ const runtime = backendRuntime();
 const casualScoringPolicyEnabled = runtime.staging && process.env.RESERVA_SCOREBOARD_CONFIG_ENABLED === 'true';
 // Capture the original fetch for the two narrowly scoped QA senders, then guard all other outbound traffic.
 const runWhatsappMetaQaStartupCheck = createWhatsappMetaQaStartupCheck();
+const commercialChannelProbe = createCommercialChannelProbe({readSnapshot:runWhatsappMetaQaStartupCheck.readSnapshot});
 const whatsappQaSandboxServiceFactory = createWhatsappQaSandboxServiceFactory();
 const whatsappQaCrmManualSenderFactory = createWhatsappQaCrmManualSender();
 const crmWhatsappManualSenderFactory = createCrmWhatsappManualSender();
@@ -989,7 +992,7 @@ registerAcademyStudentRoutes(app,{db:supabaseAdmin,authUserFromBearer:async req=
   return user;
 }});
 // The team workspace is inert until all rollout gates and its database migration are verified.
-const qaCommercialCore=initializeQaCommercialCore({app,db:supabaseAdmin,pool:pgPool,runtime,authUserFromBearer,resolveTrustedSuperadmin:createCommercialSuperadminResolver(supabaseAdmin)});
+const qaCommercialCore=initializeQaCommercialCore({app,db:supabaseAdmin,pool:pgPool,runtime,authUserFromBearer,resolveTrustedSuperadmin:createCommercialSuperadminResolver(supabaseAdmin),channelProbe:commercialChannelProbe});
 if (!qaCommercialCore.enabled) initializeCommercialRollout({
   app,
   db: supabaseAdmin,
@@ -999,6 +1002,8 @@ if (!qaCommercialCore.enabled) initializeCommercialRollout({
   resolveTrustedSuperadmin: createCommercialSuperadminResolver(supabaseAdmin),
   onNewLead: event => leadNotifications?.notifyExisting(event.conversationId, 'form'),
   leadAnalyzer: crmLeadAnalyzer,
+  translateMessage: translateCrmMessage,
+  channelProbe: commercialChannelProbe,
   legacyBootstrap: initializeCommercialCases,
 });
 
