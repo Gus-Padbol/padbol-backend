@@ -13,6 +13,8 @@ import {
 import { fetchSedeUpcomingPartidos } from './partidos.js';
 import { SEDE_PERFIL_SELECT, buildSedePagosIndicadores, pickPublicSedeRow } from '../utils/sedePublicSelect.js';
 import { filterSedePatchForRole, requireSedeAdminForId } from '../lib/authAccess.js';
+import { sedeOperationAuditEnabled, boundedPublicName } from '../lib/sedeOperationAudit.js';
+import { updateSedeProfileAudited } from '../lib/sedeProfileAuditStore.js';
 import { mapTorneoPublicRow, TORNEO_PUBLIC_SELECT } from '../lib/dto/legacyPublic.js';
 import { pickPublicManualVenueLocation } from '../lib/miSedeSettings.js';
 
@@ -38,6 +40,17 @@ async function updateSedeById(supabaseAdmin, sedeId, patch) {
     .select(selectWithAltaLifecycle(SEDE_UPDATE_SELECT))
     .limit(1);
 
+  if (error) throw error;
+  if (Array.isArray(data)) return data[0] ?? null;
+  return data ?? null;
+}
+
+async function selectSedeById(supabaseAdmin, sedeId) {
+  const { data, error } = await supabaseAdmin
+    .from('sedes')
+    .select(selectWithAltaLifecycle(SEDE_UPDATE_SELECT))
+    .eq('id', sedeId)
+    .limit(1);
   if (error) throw error;
   if (Array.isArray(data)) return data[0] ?? null;
   return data ?? null;
@@ -127,11 +140,13 @@ export function mountSedesProfileRoutes(app, {
   qaCatalogAudience = async () => null,
   supabase,
   supabaseAdmin,
+  pgPool,
   getAuthenticatedUser,
   fetchUserRoleRowForAuthUser,
   legacySuperAdminEmails = [],
   decorateVisibleSedeCovers = async rows => rows,
   readManualVenueLocation = async () => null,
+  env = process.env,
 }) {
   /** Sesión opcional: lectura pública; con Bearer se enriquecen flags en partidos. */
   async function optionalAuthUser(req) {
@@ -409,7 +424,14 @@ export function mountSedesProfileRoutes(app, {
       }
 
       const safePatch = filterSedePatchForRole(patch, auth.role);
-      const updated = await updateSedeById(supabaseAdmin, sedeId, safePatch);
+      let updated;
+      if (sedeOperationAuditEnabled(env)) {
+        if (!pgPool?.connect) throw Object.assign(new Error('QA_AUDIT_POOL_UNAVAILABLE'), { status: 503 });
+        await updateSedeProfileAudited(pgPool, { sedeId, actorId: auth.user.id, actorName: boundedPublicName(auth.user), patch: safePatch, env });
+        updated = await selectSedeById(supabaseAdmin, sedeId);
+      } else {
+        updated = await updateSedeById(supabaseAdmin, sedeId, safePatch);
+      }
 
       if (!updated) return res.status(404).json({ error: 'Sede no encontrada' });
 
@@ -420,6 +442,9 @@ export function mountSedesProfileRoutes(app, {
         pagos: buildSedePagosIndicadores(updated),
       });
     } catch (err) {
+      const auditErrors={PROFILE_FORBIDDEN:[403,'El permiso de edición cambió. Actualiza la sesión.'],PROFILE_SENSITIVE_FORBIDDEN:[403,'El permiso de edición cambió. Actualiza la sesión.'],VENUE_OWNED_ALTA_UNAVAILABLE:[409,'La sede no está habilitada para esta operación.'],QA_AUDIT_POOL_UNAVAILABLE:[503,'El registro de cambios no está disponible.'],QA_RUNTIME_UNAVAILABLE:[503,'El servicio de QA no está disponible.'],SEDE_NOT_FOUND:[404,'Sede no encontrada'],PROFILE_PATCH_INVALID:[400,'Revisa los datos de la sede.'],PROFILE_PATCH_FIELD_INVALID:[400,'Revisa los datos de la sede.']};
+      const known=auditErrors[err.code||err.message];
+      if(known)return res.status(known[0]).json({error:known[1]});
       console.error('❌ Error PATCH /api/sedes/:id:', err.message);
       res.status(500).json({ error: 'Error interno al actualizar la sede' });
     }

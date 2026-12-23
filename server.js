@@ -1343,9 +1343,11 @@ mountSedesProfileRoutes(app, {
   qaCatalogAudience,
   supabase,
   supabaseAdmin,
+  pgPool,
   getAuthenticatedUser,
   fetchUserRoleRowForAuthUser,
   legacySuperAdminEmails: LEGACY_SUPER_ADMIN_EMAILS_API,
+  env: process.env,
 });
 
 mountSedeMiSedeSettingsRoutes(app, {
