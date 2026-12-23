@@ -6,7 +6,7 @@ const env = { MI_SEDE_SETTINGS_ENABLED: 'true', BACKEND_RUNTIME_MODE: 'staging',
 const user = { id: '00000000-0000-4000-8000-000000000001' };
 function fixture(overrides = {}) {
   const handlers = {}; const calls = [];
-  const app = Object.fromEntries(['get', 'patch'].map(method => [method, (path, handler) => { handlers[method] = handler; }]));
+  const app = Object.fromEntries(['get', 'patch'].map(method => [method, (path, handler) => { handlers[`${method} ${path}`] = handler; }]));
   const chain = { select: () => chain, eq: () => chain, maybeSingle: async () => ({ data: { id: 4, es_prueba: true } }) };
   mountSedeMiSedeSettingsRoutes(app, {
     env, supabaseAdmin: { from: () => { calls.push('venue'); return chain; } },
@@ -15,9 +15,9 @@ function fixture(overrides = {}) {
     getAuthenticatedUser: async () => ({ user }), fetchUserRoleRowForAuthUser: async () => ({ role: 'admin_club', sede_id: 4 }),
     ...overrides,
   });
-  async function run(method, params = { id: '4' }) {
+  async function run(method, params = { id: '4' }, options={}) {
     const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
-    await handlers[method]({ params, headers: {}, body: {} }, res);
+    await handlers[`${method} ${options.path||'/api/sedes/:id/mi-sede-settings'}`]({params,headers:{},body:options.body||{},query:options.query||{}},res);
     return res;
   }
   return { run, calls };
@@ -61,4 +61,14 @@ test('court version read failure remains unavailable rather than a fake token',a
  }}});
  const r=await f.run('get');assert.equal(r.statusCode,503);
  assert.deepEqual(r.body,{error:'MI_SEDE_SETTINGS_UNAVAILABLE'});
+});
+
+const auditEnv={...env,SEDE_OPERATION_AUDIT_ENABLED:'true',RENDER_EXTERNAL_URL:'https://padbol-backend-qa.onrender.com',RENDER_GIT_COMMIT:'a'.repeat(40)};
+test('audit GET is an independent route: disabled404, same-venue fresh role, internal actor redacted',async()=>{
+ let reads=0;const f=fixture({env:auditEnv,pgPool:{query:async()=>{reads++;return {rows:[{id:'9223372036854775807',actor_user_id:user.id,actor_name:'Operador QA',actor_role:'admin_club',accion:'mi_sede_settings:update',resumen:'Condiciones de cancelación',created_at:'2026-12-23T10:00:00Z'}]};}}});const result=await f.run('get',{id:'4'},{path:'/api/sedes/:id/operacion-auditoria'});assert.equal(result.statusCode,200);assert.equal(result.body.entries[0].id,'9223372036854775807');assert.ok(!JSON.stringify(result.body).includes('actor_user_id'));assert.equal(reads,1);
+ const g=fixture();assert.equal((await g.run('get',{id:'4'},{path:'/api/sedes/:id/operacion-auditoria'})).statusCode,404);assert.deepEqual(g.calls,[]);
+});
+test('audit GET denies foreign venue/player before history query, and rejects malformed paging',async()=>{
+ for(const role of [{role:'jugador'},{role:'admin_club',sede_id:5}]){let reads=0;const f=fixture({env:auditEnv,fetchUserRoleRowForAuthUser:async()=>role,pgPool:{query:async()=>{reads++;return {rows:[]};}}});assert.equal((await f.run('get',{id:'4'},{path:'/api/sedes/:id/operacion-auditoria'})).statusCode,403);assert.equal(reads,0);}
+ for(const query of [{limit:true},{limit:['5']},{limit:''},{offset:null},{offset:'1.5'},{offset:'9007199254740991',limit:'100'}]){const f=fixture({env:auditEnv});assert.equal((await f.run('get',{id:'4'},{path:'/api/sedes/:id/operacion-auditoria',query})).statusCode,400);assert.deepEqual(f.calls,[]);}
 });

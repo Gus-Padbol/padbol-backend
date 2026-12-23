@@ -3,6 +3,7 @@ import { requireSedeAdminForId } from '../lib/authAccess.js';
 import { assertCanchaRequestLifecycle } from '../lib/canchaLifecycle.js';
 import { altaLifecycleEnabled } from '../lib/jefe26SedeLifecycle.js';
 import { canAdministerSedeAlta } from '../lib/sedeAltaLifecycle.js';
+import { appendSedeOperationAudit, auditActor, auditSummary, sedeOperationAuditEnabled } from '../lib/sedeOperationAudit.js';
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -62,7 +63,7 @@ export function storedHorarioShape(raw){
   return {version:1,schedule:[],specialDays:[],legacy:raw??null};
 }
 
-export function mountSedeMiSedeHorarioRoutes(app,{supabaseAdmin,pgPool,getAuthenticatedUser,fetchUserRoleRowForAuthUser,legacySuperAdminEmails=[]}){
+export function mountSedeMiSedeHorarioRoutes(app,{supabaseAdmin,pgPool,getAuthenticatedUser,fetchUserRoleRowForAuthUser,legacySuperAdminEmails=[],env=process.env}){
   const authDeps={getAuthenticatedUser,fetchUserRoleRowForAuthUser,legacySuperAdminEmails};
   async function authorize(req,res,id){
     const auth=await requireSedeAdminForId(req,res,id,authDeps);
@@ -89,7 +90,8 @@ export function mountSedeMiSedeHorarioRoutes(app,{supabaseAdmin,pgPool,getAuthen
     let client=null;
     try{
       const id=parseId(req,res); if(id==null)return;
-      if(!await authorize(req,res,id))return;
+      const auth=await authorize(req,res,id); if(!auth)return;
+      const audited=sedeOperationAuditEnabled(env);
       const body=req.body; if(!isObj(body))return bad(res,'Body JSON inválido');
       const hasSchedule=Object.hasOwn(body,'schedule')||Object.hasOwn(body,'horario');
       const hasSpecial=Object.hasOwn(body,'specialDays')||Object.hasOwn(body,'diasEspeciales');
@@ -101,6 +103,12 @@ export function mountSedeMiSedeHorarioRoutes(app,{supabaseAdmin,pgPool,getAuthen
       if(!pgPool)return res.status(503).json({error:'Base de datos no disponible'});
       client=await pgPool.connect();
       await client.query('begin');
+      let role=auth.role;
+      if(audited){
+        const {rows:roles}=await client.query('select role,sede_id from public.user_roles where user_id=$1 for share',[auth.user.id]);
+        role=roles.length===1?roles[0]:null;
+        if(!role||(role.role!=='super_admin'&&!(role.role==='admin_club'&&Number(role.sede_id)===id))){await client.query('rollback');return res.status(403).json({error:'SEDE_FORBIDDEN'});}
+      }
       const {rows}=await client.query('select franjas_horarias,alta_estado,provisoria_hasta,tipo_sede,licencia_activa from public.sedes where id=$1 for update',[id]);
       if(!rows[0]){await client.query('rollback');res.status(404).json({error:'Sede no encontrada'});return;}
       const {rows:clock}=await client.query('select clock_timestamp() as now');
@@ -110,7 +118,21 @@ export function mountSedeMiSedeHorarioRoutes(app,{supabaseAdmin,pgPool,getAuthen
       }
       const current=storedHorarioShape(rows[0].franjas_horarias);
       const next={version:1,schedule:hasSchedule?schedule:current.schedule,specialDays:hasSpecial?specialDays:current.specialDays,...(Object.hasOwn(current,'legacy')?{legacy:current.legacy}:{})};
-      await client.query('update public.sedes set franjas_horarias=$2::jsonb where id=$1',[id,JSON.stringify(next)]);
+      const changedKeys = [];
+      if (hasSchedule && JSON.stringify(next.schedule) !== JSON.stringify(current.schedule)) changedKeys.push('schedule');
+      if (hasSpecial && JSON.stringify(next.specialDays) !== JSON.stringify(current.specialDays)) changedKeys.push('specialDays');
+      if (!audited||changedKeys.length) {
+        await client.query('update public.sedes set franjas_horarias=$2::jsonb where id=$1',[id,JSON.stringify(next)]);
+        if (audited) {
+          await appendSedeOperationAudit(client, {
+            sedeId: id,
+            actor: auditActor(auth.user, role),
+            accion: 'mi_sede_horario:update',
+            resumen: auditSummary('mi_sede_horario:update', changedKeys),
+            revision: null,
+          });
+        }
+      }
       await client.query('commit');
       return res.json({sede_id:id,...next});
     }catch(err){

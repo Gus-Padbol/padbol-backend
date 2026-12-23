@@ -4,6 +4,7 @@ import { requireSedeAdminForId } from '../lib/authAccess.js';
 import { canReadQaCatalogRow } from '../lib/qaCatalogVisibility.js';
 import { resolveHttpStatus } from '../lib/httpErrors.js';
 import { miSedeSettingsEnabled, readMiSedeSettings, saveMiSedeSettings } from '../lib/miSedeSettingsStore.js';
+import { boundedPublicName, readSedeOperationAudit, sedeOperationAuditEnabled } from '../lib/sedeOperationAudit.js';
 
 export function mountSedeMiSedeSettingsRoutes(app, {
   supabaseAdmin, pgPool, getAuthenticatedUser, fetchUserRoleRowForAuthUser,
@@ -39,7 +40,25 @@ export function mountSedeMiSedeSettingsRoutes(app, {
       if (!auth) return;
       const manual=Object.hasOwn(req.body||{},'cobros_en_sede')||Object.hasOwn(req.body||{},'scoreboard_jugador_permitido')||Object.hasOwn(req.body||{},'ubicacion_manual');
       if(manual)assertQaRuntime(backendRuntime(env),env);
-      return res.json(await saveMiSedeSettings(manual?createQaGuardedPool(pgPool,{runtime:backendRuntime(env),env}):pgPool, { sedeId: id, actorId: auth.user.id, patch: req.body, env }));
+      return res.json(await saveMiSedeSettings(manual?createQaGuardedPool(pgPool,{runtime:backendRuntime(env),env}):pgPool, { sedeId: id, actorId: auth.user.id, actorName: boundedPublicName(auth.user), patch: req.body, env }));
+    } catch (err) { return failure(res, err); }
+  });
+  // Append-only operation audit read: fresh same-venue authorization (own club/SA),
+  // human-readable what/when/by-whom only. No passwords/credentials/payments/contacts.
+  app.get('/api/sedes/:id/operacion-auditoria', async (req, res) => {
+    try {
+      const id = idFrom(req, res); if (id == null) return;
+      if (!sedeOperationAuditEnabled(env)) return res.status(404).json({ error: 'NOT_FOUND' });
+      const auth = await requireSedeAdminForId(req, res, id, { getAuthenticatedUser, fetchUserRoleRowForAuthUser });
+      if (!auth) return;
+      const limitRaw = req.query?.limit; const offsetRaw = req.query?.offset;
+      const validRaw=value=>value===undefined||(typeof value==='string'&&/^\d+$/.test(value));
+      if(!validRaw(limitRaw)||!validRaw(offsetRaw))return res.status(400).json({error:'PAGINATION_INVALID'});
+      const limit=limitRaw===undefined?50:Number(limitRaw),offset=offsetRaw===undefined?0:Number(offsetRaw);
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(offset+limit)) {
+        return res.status(400).json({ error: 'PAGINATION_INVALID' });
+      }
+      return res.json(await readSedeOperationAudit(pgPool, { sedeId: id, limit, offset }));
     } catch (err) { return failure(res, err); }
   });
 }
