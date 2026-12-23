@@ -23,7 +23,7 @@ function decorateTeam(team, torneo, catalog = []) {
  return { ...team, habilitacion_deportiva: participantSportingReadiness(torneo,roster),
   participants: roster, ranking_oficial_elegible: roster.length>0 && roster.every(p=>p.ranking_oficial_elegible===true) };
 }
-export function mountTournamentParticipantsRoutes(app, { db, getAuthenticatedUser }) {
+export function mountTournamentParticipantsRoutes(app, { db, getAuthenticatedUser, qaFipaManualPreparation = null, qaRegistrationWindowService = null }) {
  for (const [method,path,action] of ACTION_PATHS) app[method](path,async(req,res)=>{
   try {
    const auth=await getAuthenticatedUser(req);if(!auth.user)return res.status(auth.status||401).json({ok:false,error:'Inicia sesión.',code:'AUTH_REQUIRED'});
@@ -35,7 +35,8 @@ export function mountTournamentParticipantsRoutes(app, { db, getAuthenticatedUse
    if(req.params.participanteId)payload.participante_id=req.params.participanteId;
    if(req.params.solicitudId)payload.solicitud_id=req.params.solicitudId;
    if(req.params.acreditacionId)payload.acreditacion_id=req.params.acreditacionId;
-   const {data,error}=await db.rpc(action.startsWith('acreditacion:')?'gestionar_acreditacion_participante':'gestionar_participantes_torneo',{p_torneo_id:tid,p_actor_id:auth.user.id,p_accion:action.replace('acreditacion:',''),p_payload:payload});
+   const manual = action==='inscribir' && qaFipaManualPreparation ? await qaFipaManualPreparation.maybeRegister(auth.user.id,tid,payload) : null;
+   const {data,error}=manual || await db.rpc(action.startsWith('acreditacion:')?'gestionar_acreditacion_participante':'gestionar_participantes_torneo',{p_torneo_id:tid,p_actor_id:auth.user.id,p_accion:action.replace('acreditacion:',''),p_payload:payload});
    if(error){const code=error.code;const status=code==='42501'?403:code==='P0002'?404:['23505','40001','55000'].includes(code)?409:['22023','22P02'].includes(code)?400:503;return res.status(status).json({ok:false,code:'PARTICIPANTS_UNCONFIRMED',error:status===403?'No tienes permiso sobre estos participantes.':status===409?'El equipo, la vinculación o el estado cambió. Actualiza y revisa los requisitos.':status===400?'Revisa nombres, plazas y límites del equipo.':'No se pudo confirmar la operación.'});}
    if(data?.ok!==true||Number(data.torneo_id)!==tid)return res.status(503).json({ok:false,error:'No se recibió confirmación del servidor.'});
    if (action==='listar' && (!Array.isArray(data.participants)||!Array.isArray(data.teams)||!Array.isArray(data.link_requests))) return res.status(503).json({ok:false,error:'Catálogo sin verificar.'});
@@ -47,7 +48,8 @@ export function mountTournamentParticipantsRoutes(app, { db, getAuthenticatedUse
    if(result.teams)result.teams=result.teams.map(t=>decorateTeam(t,torneo,result.participants));
    if(result.equipo)result.equipo=decorateTeam(result.equipo,torneo);
    if(action==='listar')result.limits=tournamentParticipantLimits(torneo);
+   if(action==='listar'&&qaRegistrationWindowService){const decorated=await qaRegistrationWindowService.decorate([{id:tid}]);if(decorated[0]?.inscripcion_qa)result.inscripcion_qa=decorated[0].inscripcion_qa;}
    return res.status(method==='post'&&data.status==='created'?201:200).json(result);
-  }catch{return res.status(503).json({ok:false,error:'No se pudo verificar la operación.'});}
+  }catch(error){if((qaFipaManualPreparation||qaRegistrationWindowService)&&error?.status)return res.status(error.status).json({ok:false,code:error.code,error:'No se pudo confirmar la preparación manual.'});return res.status(503).json({ok:false,error:'No se pudo verificar la operación.'});}
  });
 }

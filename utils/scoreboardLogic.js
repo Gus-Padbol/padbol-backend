@@ -1,4 +1,5 @@
 import { isDecidingSuperTiebreak, isNapoliGroupsPolicy } from '../src/scoreboard/napoliScoringPolicy.js';
+import { casualRules, applyCasualPoint, casualMode } from '../src/scoreboard/casualScoringPolicy.js';
 import { applyScoreboardVenueLabels } from '../lib/scoreboardVenueLabels.js';
 
 const SCORE_ADVANTAGE = 45;
@@ -218,7 +219,8 @@ export function applyHistorialPuntoSnapshot(partido, entry) {
 }
 
 export function registrarPunto(partido, equipo, scoringPolicy = null) {
-  const decidingSuper = isDecidingSuperTiebreak(partido, scoringPolicy);
+  const casual = casualRules(partido);
+  const decidingSuper = !casual && isDecidingSuperTiebreak(partido, scoringPolicy);
   if (decidingSuper && ![partido.score_a, partido.score_b].every(v => Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) < 10)) {
     throw Object.assign(new Error('Super tie-break state requires review'), { status: 409 });
   }
@@ -245,7 +247,9 @@ export function registrarPunto(partido, equipo, scoringPolicy = null) {
     equipo,
   });
 
-  if (decidingSuper) {
+  if (casual) {
+    applyCasualPoint(partido, equipo, casual);
+  } else if (decidingSuper) {
     partido.es_tiebreak = true;
     partido.score_a = normalizePointScore(partido.score_a);
     partido.score_b = normalizePointScore(partido.score_b);
@@ -270,6 +274,13 @@ export function registrarPunto(partido, equipo, scoringPolicy = null) {
     score_b: partido.score_b,
     equipo,
   });
+
+  if (casual && partido.estado === 'terminado') {
+    for (const key of ['cronometro_inicio', 'cronometro_pausado', 'cronometro_segundos']) {
+      if (Object.hasOwn(partido, key)) snapshot[key] = partido[key];
+    }
+    pauseCronometro(partido);
+  }
 
   partido.ultimo_punto = equipo;
   partido.updated_at = new Date().toISOString();
@@ -296,6 +307,10 @@ export function cambiarSaque(partido) {
 }
 
 export function iniciarTiebreak(partido) {
+  const rules = casualRules(partido);
+  if (rules && (!rules.tb || partido.games_a !== 6 || partido.games_b !== 6 || casualMode(partido, rules) === 'stb')) {
+    throw Object.assign(new Error('Las reglas no permiten iniciar tiebreak en este parcial'), { status: 400 });
+  }
   if (partido.es_tiebreak) {
     throw Object.assign(new Error('Ya está en tie-break'), { status: 400 });
   }

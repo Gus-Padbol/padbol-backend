@@ -102,8 +102,7 @@ export function mountSedeMiSedeHorarioRoutes(app,{supabaseAdmin,pgPool,getAuthen
       if(!pgPool)return res.status(503).json({error:'Base de datos no disponible'});
       client=await pgPool.connect();
       await client.query('begin');
-      const production=resolvePlayerSedeProductionGate(process.env).enabled;
-      const columns=production?'franjas_horarias':'franjas_horarias,alta_estado,provisoria_hasta,tipo_sede,licencia_activa';
+      const columns='franjas_horarias,alta_estado,provisoria_hasta,tipo_sede,licencia_activa';
       const {rows}=await client.query(`select ${columns} from public.sedes where id=$1 for update`,[id]);
       if(!rows[0]){await client.query('rollback');res.status(404).json({error:'Sede no encontrada'});return;}
       const {rows:clock}=await client.query('select clock_timestamp() as now');

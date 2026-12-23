@@ -63,7 +63,7 @@ async function resolveAuthRole(user, { fetchUserRoleRowForAuthUser, legacySuperA
   };
 }
 
-function assertCanControlScoreboard(role, sedeId) {
+export function assertCanControlScoreboard(role, sedeId) {
   if (role.rol === 'super_admin') return;
   if (role.rol === 'admin_club' && role.sede_id != null && Number(role.sede_id) === Number(sedeId)) {
     return;
@@ -419,13 +419,13 @@ async function nationsTeamCountries(supabaseAdmin, partido) {
     };
   } catch { return {}; }
 }
-async function enrichPartidoWithVenue(supabaseAdmin, partido, pool = null) {
+export async function enrichPartidoWithVenue(supabaseAdmin, partido, pool = null) {
   const ctx = await loadVenueContext(supabaseAdmin, partido?.sede_id);
   const countries = await nationsTeamCountries(supabaseAdmin, partido);
   return enrichPartidoResponse({...await safeNationsScoreboardProjection(supabaseAdmin,partido,{pool}), ...countries}, ctx, await assertScoreboardScoringSupported(supabaseAdmin, partido, { readOnly: true }));
 }
 
-async function emitScoreboardUpdate(io, partidoId, partido, supabaseAdmin = null, pool = null) {
+export async function emitScoreboardUpdate(io, partidoId, partido, supabaseAdmin = null, pool = null) {
   if (!io) return;
   const ctx = supabaseAdmin
     ? await loadVenueContext(supabaseAdmin, partido?.sede_id)
@@ -437,7 +437,7 @@ async function emitScoreboardUpdate(io, partidoId, partido, supabaseAdmin = null
   io.to(`scoreboard:${partidoId}`).emit('scoreboard:update', payload);
 }
 
-async function fetchPartido(supabaseAdmin, partidoId) {
+export async function fetchPartido(supabaseAdmin, partidoId) {
   const { data, error } = await supabaseAdmin
     .from('scoreboard_partidos')
     .select(SCOREBOARD_PARTIDO_SELECT)

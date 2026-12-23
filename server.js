@@ -129,6 +129,7 @@ import { createClasesRouter } from './routes/clases.js';
 import { registerModuloClasesRoutes } from './lib/moduloClases.js';
 import { mountSedesProfileRoutes } from './routes/sedesProfile.js';
 import { mountPlayerSedeProductionPort } from './lib/playerSedeProductionMount.js';
+import { installPlayerSedeHostBodyGate, mountPlayerSedeHostProduction } from './lib/playerSedeHostIntegration.js';
 import { mountSurgeRoutes } from './routes/surge.js';
 import { mountCanchasRoutes } from './routes/canchas.js';
 import { mountRankingsLeaderboardRoutes } from './routes/rankingsLeaderboard.js';
@@ -397,6 +398,8 @@ app.use(createProfilePhotoGate({
   ipLimit: profilePhotoIpRateLimit,
   userLimit: profilePhotoUploadRateLimit,
 }));
+// PRODUCTION168: pre-parser cover body gate (installed before global JSON parser; no routes/pool).
+await installPlayerSedeHostBodyGate(app, { env: process.env });
 app.use(express.json({
   verify: (req, _res, buf) => {
     if (req.originalUrl === '/api/webhooks/stripe' || req.url === '/api/webhooks/stripe' || req.path === CRM_EMAIL_PROVIDER_PATH) {
@@ -1235,6 +1238,17 @@ app.get('/api/sedes', async (req, res) => {
   }
 });
 
+// PRODUCTION168: directed production composition (gate OFF returns before importing/mounting).
+// Installed before legacy mountSedesProfileRoutes so operations cover/manual/actions and
+// catalog/enrollment/scoreboard hooks win their additive routes without replacing legacy.
+const playerSedeHost = await mountPlayerSedeHostProduction(app, {
+  env: process.env, runtime, pgPool, supabaseAdmin,
+  getAuthenticatedUser, fetchUserRoleRowForAuthUser, authUserFromBearer,
+  qaCatalogAudience, requireTorneoAdminForSede, requireTorneoAdminByTorneoId,
+  resolveTorneoAdminAccess, resolveAuthRoleForUser,
+  legacySuperAdminEmails: LEGACY_SUPER_ADMIN_EMAILS_API, io,
+});
+
 mountSedesProfileRoutes(app, {
   qaCatalogAudience,
   supabase,
@@ -2025,7 +2039,7 @@ async function requireTorneoAdminByTorneoId(req, res, torneoId) {
 mountNationsCupRoutes(app, { db: supabaseAdmin, getAuthenticatedUser, getRole: user => resolveAuthRoleForUser(user, LEGACY_TORNEO_ADMIN_DEPS), awardsPool: pgPool });
 mountNationsCountryRankingRoutes(app, { db: supabaseAdmin });
 mountQaManualTeamsRoutes(app, { db: supabaseAdmin, getAuthenticatedUser });
-mountTournamentParticipantsRoutes(app, { db: supabaseAdmin, getAuthenticatedUser });
+mountTournamentParticipantsRoutes(app, { db: supabaseAdmin, getAuthenticatedUser, ...(playerSedeHost?.torneosParticipantsHooks || {}) });
 registerNationsActivationRoutes(app, { pool: pgPool, authUserFromBearer, selectorSourceDep: loadOfficialFipaSource, fichaReadinessDep: user => readNationsFichaReadiness({ supabaseAdmin, user }), enrollmentReadinessDep: user => readNationsEnrollmentReadiness({ supabaseAdmin, user }) });
 mountTournamentPlanningRoutes(app, {db:supabaseAdmin, requireTorneoAdmin:requireTorneoAdminByTorneoId});
 mountNationalTeamRoutes(app, { db: supabaseAdmin, getAuthenticatedUser, getRole: user => resolveAuthRoleForUser(user, LEGACY_TORNEO_ADMIN_DEPS) });
@@ -2130,6 +2144,22 @@ app.post('/api/torneos', async (req, res) => {
     if (!auth) return;
 
     const payload = buildCrearTorneoPayload(req.body, auth.user.id);
+    // PRODUCTION168: gated atomic calendar creation hook. Gate OFF (or no calendar
+    // payload) falls through to the unchanged legacy insert below.
+    const atomicCalendar = req.body.calendario_qa !== undefined ? req.body.calendario_qa : req.body.calendario;
+    if (playerSedeHost?.torneosAtomicCreate && atomicCalendar !== undefined) {
+      if (targetSedeId != null) {
+        const venue = await supabaseAdmin.from('sedes').select('id,es_prueba').eq('id', targetSedeId).maybeSingle();
+        if (venue.error) throw venue.error;
+        if (!venue.data) return res.status(404).json({ error: 'Sede no encontrada' });
+        payload.es_prueba = venue.data.es_prueba === true;
+      }
+      const row = await playerSedeHost.torneosAtomicCreate({
+        payload, calendar: atomicCalendar, actorId: auth.user.id,
+        idempotencyKey: req.get('Idempotency-Key'), rawBody: req.body,
+      });
+      return res.json([row]);
+    }
     // The JWT/role/sede guard above authorizes this write; the anon client has no user JWT.
     const { data, error } = await supabaseAdmin
       .from('torneos')
@@ -2265,6 +2295,23 @@ app.put('/api/torneos/:id', async (req, res) => {
     });
     const currentAccess=resolveTorneoAdminAccess(auth,current.sede_id);
     if(!currentAccess.allowed){sendTorneoAdminForbidden(res,auth,currentAccess.reason);return;}
+    // PRODUCTION168: gated atomic update hooks (revision, registration window,
+    // FIPA opening transaction). Gate OFF skips this block entirely.
+    if (playerSedeHost?.torneosUpdate) {
+      playerSedeHost.torneosUpdate.assertRevision(current, req.body);
+      try {
+        if (playerSedeHost.torneosUpdate.assertManualOpen && ['abierto','inscripcion','inscripcion_abierta'].includes(String(patch.estado||'').trim().toLowerCase())) {
+          await playerSedeHost.torneosUpdate.assertManualOpen(Number(id));
+        }
+        const opened = await playerSedeHost.torneosUpdate.maybeOpen(current, patch);
+        if (opened) return res.json([opened]);
+      } catch (error) {
+        const windowError = playerSedeHost.torneosUpdate.windowError(error);
+        if (windowError) return res.status(409).json(windowError);
+        if (error?.code === 'FIPA_APPROVAL_REQUIRED') return res.status(409).json({ error: error.message, code: error.code, estado_autorizacion_fipa: error.estado_autorizacion_fipa });
+        throw error;
+      }
+    }
     if (patch.estado === 'en_curso' && isNationsEvent(current)) {
       return res.status(409).json({code:'NATIONS_ATOMIC_START_REQUIRED',error:'Inicia este torneo desde Nations Cup para conservar zonas, reglas y siembra.'});
     }
@@ -2283,6 +2330,10 @@ app.put('/api/torneos/:id', async (req, res) => {
     if (!error && !data?.length) return res.status(409).json({ code: 'TORNEO_CHANGED_RETRY', error: 'El torneo cambió. Actualiza antes de volver a guardar.' });
 
     if (error?.message?.includes('TORNEO_STRUCTURE_FROZEN')) return res.status(409).json({error:'El formato y la capacidad no se pueden cambiar porque el torneo ya tiene fixture o resultados.'});
+    if (playerSedeHost?.torneosUpdate) {
+      const windowError = playerSedeHost.torneosUpdate.windowError(error);
+      if (windowError) return res.status(409).json(windowError);
+    }
     if (error) throw error;
     res.json(data);
   } catch (err) {

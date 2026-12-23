@@ -1,0 +1,108 @@
+{
+  "release": "player-sede-v2",
+  "target": "production",
+  "base": "1a4dcdb046ec50436a96ca51b8ab512c47c39880",
+  "apply_only_this_order": [
+    {
+      "file": "sql/migrations/20261222000000_player_sede_port_core.sql",
+      "sha256": "707c1ad3e6c71382ee74a3b4b891e7339c6ea85fe49689cc737c26c311c9ba7b"
+    },
+    {
+      "file": "sql/migrations/20261222000010_reserva_scoreboard_config.sql",
+      "sha256": "e41754584adc314e51b0b4efa2cd993f8fa38eb603a9af6e0007ebf66cfdbeab"
+    },
+    {
+      "file": "sql/migrations/20261222000020_court_date_visibility.sql",
+      "sha256": "f6601108e5971d7146583ba40938c89d45c855a1d8a0f0c06a74d63fa8e8381d"
+    },
+    {
+      "file": "sql/migrations/20261222000030_crm_competition_requests_qa_dependency.sql",
+      "sha256": "37a440607c3aadd43edd833369faf97ad6ddbc2b122054d0de8e7d566e4835d9"
+    },
+    {
+      "file": "sql/migrations/20261222000040_alta_sede_additive.sql",
+      "sha256": "2f84194231de3be6a5dfe225624cd75a0c5050d8ceba03e40ca9d59d5de4f2c4"
+    },
+    {
+      "file": "sql/migrations/20261214225925_agenda_cancellation_provenance_qa.sql",
+      "sha256": "f920248e049a53dc2b878a5a0afd9098045d05e9acf69a7007fff4dd7e300fbf"
+    },
+    {
+      "file": "sql/migrations/20261222000100_qa_fipa_enrollment_guard.sql",
+      "sha256": "11953c63a1dc452aaf70934c2c74009f835e7666517c4afa8a7e4d62e39feaa9"
+    },
+    {
+      "file": "sql/migrations/20261222000200_qa_fipa_manual_preparation.sql",
+      "sha256": "f837c3bee9ecab715105b8c90588d70573c48a2d54a4b78b848d7dca69620b6f"
+    },
+    {
+      "file": "sql/migrations/20261222000300_torneo_plantillas.sql",
+      "sha256": "23105fcc8eab8ccda3dea2603056769fe0f50e7a7f9714fa5d92b5533477d2f6"
+    },
+    {
+      "file": "sql/migrations/20261222000400_torneo_calendar_qa.sql",
+      "sha256": "0e2c7fd03c75121f3af31cbb610f3a95dc6301079360a77105a73a1599388784"
+    },
+    {
+      "file": "sql/migrations/20261222000500_torneo_registration_window_qa.sql",
+      "sha256": "2c1f400d6376b6405270dd4a19116c92d0d3e4204561cd7f9821c8ef9b0633c1"
+    },
+    {
+      "file": "sql/migrations/20261222000600_torneo_promotion_qa.sql",
+      "sha256": "762fc97a2bbba782123d0628d1b3f743b3942d7ac1cd1ad493177eaf58329f9b"
+    },
+    {
+      "file": "sql/migrations/20261222000700_qa697_fipa_request_withdrawal.sql",
+      "sha256": "d3b4ca120c4d4b98990c97c7755569955f2ed5ac42e67a04e61f4b1e5342a849"
+    },
+    {
+      "file": "sql/migrations/20261222000800_qa697_tournament_opening_notice.sql",
+      "sha256": "9408fd169e800766500d614c1bd8ffe68ac9c004d1471dd1e5e04c3a4740df1a"
+    },
+    {
+      "file": "sql/migrations/20261213210000_scoreboard_rematch.sql",
+      "sha256": "ede93a650efc2ada0f56b82cfec6ca298f7654d8e263524decb30e97ebf12dcb"
+    },
+    {
+      "file": "sql/migrations/20261213220000_scoreboard_free_create.sql",
+      "sha256": "4a095c4bcf06a5370a4934735e5c5b501b0d9b3460086bc2ccfbbb2d6b2a4bd8"
+    },
+    {
+      "file": "sql/migrations/20261213233000_scoreboard_screen_config.sql",
+      "sha256": "04ec4f8f0661e304e1c3f12a761389e9e90a1e9b61a63778e63c307d79be0b84"
+    },
+    {
+      "file": "sql/migrations/20261214195019_torneo_lightning_qa.sql",
+      "sha256": "cb6a9380bc1a8f9438af3fa42fc8a12e310ab452401686cb87a7975d9e65e09b"
+    },
+    {
+      "file": "sql/migrations/20261217173916_qa697_team_cancellation.sql",
+      "sha256": "3c020117486628d6dd47ca0c7dae763f41e59e1518c07e192ee693e76a287823"
+    }
+  ],
+  "existing_rows_backfill": false,
+  "constraints_expanded": [
+    "sedes_tipo_sede_valido",
+    "sedes_reserva_completa_si_reservable",
+    "fipa_ranking_requests_state_check and active request uniqueness"
+  ],
+  "excluded": [
+    "QA-wide migrations",
+    "future promotion delivery queue metadata009",
+    "disconnected neutral lightning schema",
+    "duplicate ledger/settings/config migrations",
+    "historical Nations test-only restoration"
+  ],
+  "tests": {
+    "full": {
+      "pass": 3935,
+      "fail": 0,
+      "prior_skips": 120
+    },
+    "local_pg17_structural_migrations": 19,
+    "synthetic_legacy_preserved": true,
+    "actual_local_startup_schema_guard": "PASS",
+    "offline_combined_host_dynamic_mounts": 55
+  },
+  "production_applied": false
+}
