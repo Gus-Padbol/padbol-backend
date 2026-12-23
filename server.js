@@ -19,6 +19,7 @@ import {createQaGuardedPool} from './lib/sedeQaRuntimeGuard.js';
 import {persistPromotionAfterCreate} from './lib/torneos/tournamentPromotionQa.js';
 import {mountTournamentPromotionQa} from './routes/tournamentPromotionQa.js';
 import {createQaTournamentCalendarStore} from './lib/torneos/qaTournamentCalendar.js';
+import {boundedPublicName} from './lib/sedeOperationAudit.js';
 import {mountQaTournamentCalendarRoutes} from './routes/qaTournamentCalendar.js';
 import {createQaFipaManualPreparation} from './lib/torneos/qaFipaManualPreparation.js';
 import {mountSedeInstructorRequestsQa} from './routes/sedeInstructorRequestsQa.js';
@@ -2283,7 +2284,7 @@ app.post('/api/torneos', async (req, res) => {
     }
     if(req.body.calendario_qa!==undefined){
       if(!qaTournamentCalendarStore)return res.status(403).json({code:'QA_CALENDAR_UNAVAILABLE',error:'Calendario disponible sólo en QA.'});
-      const row=await qaTournamentCalendarStore.create({payload,calendar:req.body.calendario_qa,actorId:auth.user.id,idempotencyKey:req.get('Idempotency-Key'),rawBody:req.body});
+      const row=await qaTournamentCalendarStore.create({payload,calendar:req.body.calendario_qa,actorId:auth.user.id,idempotencyKey:req.get('Idempotency-Key'),rawBody:req.body,actorName:boundedPublicName(auth.user)});
       return res.json([row]);
     }
     // The JWT/role/sede guard above authorizes this write; the anon client has no user JWT.
