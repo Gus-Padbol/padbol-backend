@@ -43,12 +43,20 @@ function expectedPolicy(row) {
  * Read-time hydration alone is intentionally insufficient for a successful commit. */
 export async function commitScoreboardMutation(db,row,args) {
   const proof=expectedPolicy(row);
-  const rpc=proof?'scoreboard_commit_casual_mutation':'scoreboard_commit_mutation';
-  const input={...args,p_next:stripCasualVirtuals(args.p_next)};
+  const { p_audit_context, ...rest } = args;
+  const audited=Boolean(p_audit_context);
+  const rpc=audited
+    ? (proof?'scoreboard_commit_casual_mutation_audited':'scoreboard_commit_mutation_audited')
+    : (proof?'scoreboard_commit_casual_mutation':'scoreboard_commit_mutation');
+  const input={...rest,p_next:stripCasualVirtuals(rest.p_next)};
   if(proof) input.p_policy_expected=proof;
+  if(audited) input.p_audit_context=p_audit_context;
   const result=await db.rpc(rpc,input);
   if(result.error?.code==='40001') result.error.status=409;
-  if(proof && ['42883','PGRST202'].includes(result.error?.code)) result.error.status=503;
+  if((proof || audited) && ['42883','PGRST202','42P01'].includes(result.error?.code)) result.error.status=503;
+  if(audited && result.error?.code==='42501') result.error.status=403;
+  if(audited && result.error?.code==='22023') result.error.status=400;
+  if(audited && result.error?.code==='P0002') result.error.status=404;
   return result;
 }
 export async function commitWatchMutation(db,row,args) {

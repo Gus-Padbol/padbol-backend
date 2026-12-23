@@ -1,4 +1,5 @@
 import {assertReservaScoreboardDue} from '../lib/reservaScoreboardTime.js';
+import {sedeOperationAuditEnabled,boundedPublicName} from '../lib/sedeOperationAudit.js';
 import {mountScoreboardScreenConfig} from './scoreboardScreenConfig.js';
 import {mountScoreboardFreeMatches} from './scoreboardFreeMatches.js';
 import {pickScoreboardPresentationPatch} from '../src/scoreboard/scoreboardPresentationPatch.js';
@@ -447,10 +448,11 @@ async function fetchPartido(supabaseAdmin, partidoId) {
   return hydrateCasualPolicy(supabaseAdmin, data);
 }
 
-async function savePartido(supabaseAdmin, partido, expectedUpdatedAt, { kind = 'update', history = null, historyId = null } = {}) {
+async function savePartido(supabaseAdmin, partido, expectedUpdatedAt, { kind = 'update', history = null, historyId = null, auditContext = null } = {}) {
   const { data, error } = await commitScoreboardMutation(supabaseAdmin, partido, {
     p_id: partido.id, p_expected_updated_at: expectedUpdatedAt ?? null,
     p_next: partido, p_kind: kind, p_history: history, p_history_id: historyId,
+    ...(auditContext ? { p_audit_context: auditContext } : {}),
   });
   if (error) throw error;
   if (!data) throw Object.assign(new Error('El marcador cambió o el partido no está en juego. Actualizá y volvé a intentar.'), { status: 409 });
@@ -473,6 +475,7 @@ export function mountScoreboardRoutes(app, {
   casualScoringPolicyEnabled = false,
   scoreboardSuspensionCandidateEnabled = false,
   scoreboardSuspensionRecoveryEnabled = false,
+  env = process.env,
 }) {
   const publicLineupPool=nationsGamesEnabled?nationsGamesPool:null;
   installCasualPolicyAdapter(supabaseAdmin, { enabled: casualScoringPolicyEnabled, pool: publicLineupPool });
@@ -618,7 +621,7 @@ export function mountScoreboardRoutes(app, {
     return saveAndEmit(partido, expectedUpdatedAt);
   }
 
-  async function handleCronometro(partido, accion, context) {
+  async function handleCronometro(partido, accion, context, auditContext = null) {
     if(accion==='reset'){const tracked=await tryGamesMutation(partido,'reset',context);if(tracked)return tracked;}
     assertScoreboardMutable(partido);
     const expectedUpdatedAt = partido.updated_at;
@@ -631,7 +634,7 @@ export function mountScoreboardRoutes(app, {
       await assertScoreboardScoringSupported(supabaseAdmin, partido);
       resetPartidoCompleto(partido);
     }
-    return saveAndEmit(partido, expectedUpdatedAt);
+    return saveAndEmit(partido, expectedUpdatedAt, auditContext ? { auditContext } : undefined);
   }
 
   app.post('/api/scoreboard/partidos/:id/control-token', async (req, res) => {
@@ -1393,7 +1396,12 @@ export function mountScoreboardRoutes(app, {
       const role = await resolveAuthRole(user, { fetchUserRoleRowForAuthUser, legacySuperAdminEmails });
       assertCanControlScoreboard(role, partido.sede_id);
 
-      const enriched = await handleCronometro(partido, accion, commandContext(req,user,role));
+      // Preserve the existing admin_sede compatibility path; this QA audit
+      // currently covers the persisted admin_club/super_admin contracts only.
+      const auditContext = ['admin_club','super_admin'].includes(role.rol) && (accion === 'start' || accion === 'pause') && sedeOperationAuditEnabled(env)
+        ? { actor_id: user.id, actor_name: boundedPublicName(user), accion: `scoreboard:clock:${accion}` }
+        : null;
+      const enriched = await handleCronometro(partido, accion, commandContext(req,user,role), auditContext);
       return res.json(enriched);
     } catch (err) {
       const st = err.status || 500;
