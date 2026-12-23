@@ -26,6 +26,18 @@ const USER9 = '00000000-0000-4000-8000-000000000009';
 const USER8 = '00000000-0000-4000-8000-000000000008';
 const ADMIN9 = `Bearer ${USER9}`;
 const ADMIN8 = `Bearer ${USER8}`;
+const QA_ENV = {
+  SEDE_OPERATION_AUDIT_ENABLED: 'true',
+  BACKEND_RUNTIME_MODE: 'staging',
+  RENDER_SERVICE_ID: 'srv-dahbs0dbedkc73a0kf4g',
+  RENDER_EXTERNAL_URL: 'https://padbol-backend-qa.onrender.com',
+  SUPABASE_URL: 'https://vxikhdulhuvghfqeutnp.supabase.co',
+  STAGING_SUPABASE_PROJECT_REF: 'vxikhdulhuvghfqeutnp',
+  RENDER_GIT_COMMIT: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
+  BACKGROUND_JOBS_ENABLED: 'false',
+  OUTBOUND_DELIVERY_ENABLED: 'false',
+  PUSH_SEND_ENABLED: 'false',
+};
 
 let tempDir;
 let dataDir;
@@ -38,6 +50,7 @@ let emitted = [];
 let ioFail = false;
 let recoveryCalls = [];
 let recoveryThrow = false;
+let qaEnv = { ...QA_ENV, SEDE_OPERATION_AUDIT_ENABLED: 'false' };
 
 const io = {
   to(room) {
@@ -121,6 +134,14 @@ CREATE TABLE public.scoreboard_historial_puntos (
   historial_sets_antes jsonb,
   saque_actual_antes text,
   timestamp timestamptz DEFAULT now()
+);
+CREATE TABLE public.user_roles (user_id uuid, role text, sede_id bigint);
+INSERT INTO public.user_roles (user_id, role, sede_id) VALUES
+  ('${USER9}', 'admin_club', 9),
+  ('${USER8}', 'admin_club', 8);
+CREATE TABLE public.sedes_operacion_auditoria (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  sede_id bigint, actor_user_id uuid, actor_name text, actor_role text, accion text, resumen text, revision integer, created_at timestamptz DEFAULT clock_timestamp()
 );
 DO $roles$
 BEGIN
@@ -228,6 +249,8 @@ async function resetBoard() {
   await pool.query('DROP FUNCTION IF EXISTS public.fixture_slow_update()');
   await pool.query('DROP TRIGGER IF EXISTS fixture_fail_history ON public.scoreboard_historial_puntos');
   await pool.query('DROP FUNCTION IF EXISTS public.fixture_fail_history()');
+  await pool.query('DROP TRIGGER IF EXISTS fixture_fail_audit ON public.sedes_operacion_auditoria');
+  await pool.query('DROP FUNCTION IF EXISTS public.fixture_fail_audit()');
   await pool.query('TRUNCATE public.scoreboard_historial_puntos');
   await pool.query('DELETE FROM public.scoreboard_partidos WHERE id <> $1', [BOARD]);
   await pool.query(
@@ -305,6 +328,7 @@ before(async () => {
   app.use(express.json());
   mountScoreboardRoutes(app, {
     supabaseAdmin: createDb(pool),
+    env: qaEnv,
     getAuthenticatedUser,
     fetchUserRoleRowForAuthUser,
     legacySuperAdminEmails: [],
@@ -330,6 +354,10 @@ beforeEach(async () => {
   await pool.query("UPDATE public.scoreboard_partidos SET estado='en_curso',cronometro_inicio=now() WHERE id=$1",[BOARD]);
   const team=(a,b,c)=>({status:'open',active:[a,b],lineup:{iniciales:[a,b],suplentes:[c]}});
   await pool.query("INSERT INTO nations_marker_private.nations_marker_match(match_id,revision,states,receipts,updated_at) VALUES($1,0,$2,'{}',now())",[BOARD,JSON.stringify({A:team('a','b','c'),B:team('d','e','f')})]);
+  qaEnv.SEDE_OPERATION_AUDIT_ENABLED='false';
+  await pool.query('TRUNCATE public.sedes_operacion_auditoria');
+  await pool.query('DELETE FROM public.user_roles');
+  await pool.query("INSERT INTO public.user_roles (user_id, role, sede_id) VALUES ($1,'admin_club',9),($2,'admin_club',8)",[USER9,USER8]);
   recoveryCalls=[];recoveryThrow=false;ioFail=true;
 });
 
@@ -367,4 +395,73 @@ test('actual SQL history failure rolls back point and command receipt and never 
 });
 test('postcommit reconciliation hook failure keeps durable tracked point and safe socket response',async()=>{
  recoveryThrow=true;const response=await trackedPoint();assert.equal(response.status,200,JSON.stringify(response.body));assert.equal(await historyCount(),1);assert.equal(await receipts(),1);assert.equal((await boardRow()).score_a,15);assert.equal(recoveryCalls.length,1);assert.equal(emitted.length,1);
+});
+
+test('audit-flagged tracked point commits board/history/aggregate/receipt + one static actor audit; retry same requestId dedupes', async () => {
+  qaEnv.SEDE_OPERATION_AUDIT_ENABLED = 'true';
+  const requestId = crypto.randomUUID();
+  const one = await trackedPoint(requestId);
+  assert.equal(one.status, 200, JSON.stringify(one.body));
+  assert.equal(one.body.score_a, 15);
+  assert.equal((await boardRow()).score_a, 15);
+  assert.equal(await historyCount(), 1);
+  assert.equal(await receipts(), 1);
+  assert.equal(emitted.length, 1);
+  const audit = await pool.query('SELECT accion, actor_user_id, actor_name, actor_role, resumen FROM public.sedes_operacion_auditoria');
+  assert.equal(audit.rows.length, 1);
+  assert.equal(audit.rows[0].accion, 'scoreboard:point');
+  assert.equal(audit.rows[0].actor_user_id, USER9);
+  assert.equal(audit.rows[0].actor_name, null);
+  assert.equal(audit.rows[0].actor_role, 'admin_club');
+  assert.ok(!/scoreboard:point|admin_club|15|[0-9a-f]{64}/.test(audit.rows[0].resumen), 'static summary, no raw score/hash/actor');
+  const again = await trackedPoint(requestId);
+  assert.equal(again.status, 200, JSON.stringify(again.body));
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM public.sedes_operacion_auditoria')).rows[0].n, 1, 'no duplicate audit on replay');
+  assert.equal(await receipts(), 1);
+});
+
+async function trackedDurableSnapshot(){
+ const tables=['public.scoreboard_partidos','public.scoreboard_historial_puntos','nations_marker_private.nations_marker_match','nations_marker_private.nations_marker_audit','nations_marker_private.games_command_receipts','nations_marker_private.games_finalization_intents','public.sedes_operacion_auditoria'];
+ const out={};for(const table of tables){out[table]=(await pool.query(`SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text),'[]'::jsonb) AS rows FROM ${table} t`)).rows[0].rows;}return out;
+}
+test('audit INSERT failure rolls back tracked board/history/aggregate/receipt and never emits' , async () => {
+  qaEnv.SEDE_OPERATION_AUDIT_ENABLED = 'true';
+  await pool.query(`CREATE FUNCTION public.fixture_fail_audit() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'synthetic audit failure'; END$$;
+    CREATE TRIGGER fixture_fail_audit BEFORE INSERT ON public.sedes_operacion_auditoria FOR EACH ROW EXECUTE FUNCTION fixture_fail_audit()`);
+  const unrelated='11111111-1111-4111-8111-111111111112';
+  await pool.query("INSERT INTO public.scoreboard_partidos(id,sede_id,equipo_a_nombre,equipo_b_nombre) VALUES($1,9,'Unrelated QA A','Unrelated QA B')",[unrelated]);
+  const before=await trackedDurableSnapshot();
+  const response = await trackedPoint();
+  assert.equal(response.status, 500, JSON.stringify(response.body));
+  assert.match(response.body.error,/synthetic audit failure/);
+  assert.deepEqual(await trackedDurableSnapshot(),before,'entire actual durable state, aggregate/intents and unrelated rows preserved');
+  assert.equal(recoveryCalls.length,0);
+  assert.equal((await boardRow()).score_a, 0, 'board rolled back');
+  assert.equal(await historyCount(), 0, 'history rolled back');
+  assert.equal(await receipts(), 0, 'receipt rolled back');
+  assert.equal(emitted.length, 0, 'no socket emit before commit');
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM public.sedes_operacion_auditoria')).rows[0].n, 0, 'no audit row');
+});
+
+test('revoked SQL user_roles after HTTP role fixture denies tracked audited point with 403 and no writes', async () => {
+  qaEnv.SEDE_OPERATION_AUDIT_ENABLED = 'true';
+  await pool.query('DELETE FROM public.user_roles WHERE user_id = $1', [USER9]);
+  const response = await trackedPoint();
+  assert.equal(response.status, 403, JSON.stringify(response.body));
+  assert.equal((await boardRow()).score_a, 0);
+  assert.equal(await historyCount(), 0);
+  assert.equal(await receipts(), 0);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM public.sedes_operacion_auditoria')).rows[0].n, 0);
+  assert.equal(emitted.length, 0);
+});
+
+test('audited tracked undo and reset preserve original SQL and reset replay produces no duplicate audit',async()=>{
+ qaEnv.SEDE_OPERATION_AUDIT_ENABLED='true';assert.equal((await trackedPoint()).status,200);
+ const undoId=crypto.randomUUID();const undo=()=>call('POST',`/api/scoreboard/partidos/${BOARD}/undo`,{token:ADMIN9,body:{requestId:undoId,epoch:0}});
+ const undone=await undo();assert.equal(undone.status,200,JSON.stringify(undone.body));assert.equal((await boardRow()).score_a,0);assert.equal(await historyCount(),0);
+ assert.equal((await undo()).status,200);assert.equal(await receipts(),2);
+ const resetId=crypto.randomUUID();const reset=()=>call('POST',`/api/scoreboard/partidos/${BOARD}/cronometro/reset`,{token:ADMIN9,body:{requestId:resetId,epoch:0}});
+ const resetOnce=await reset();assert.equal(resetOnce.status,200,JSON.stringify(resetOnce.body));assert.equal(resetOnce.body.gamesEpoch,1);assert.equal(resetOnce.body.trackingStatus,'reset_pending');
+ assert.equal((await reset()).status,200);assert.equal(await receipts(),3);
+ assert.deepEqual((await pool.query('select accion from public.sedes_operacion_auditoria order by id')).rows.map(x=>x.accion),['scoreboard:point','scoreboard:undo','scoreboard:reset']);
 });

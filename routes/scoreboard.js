@@ -508,12 +508,16 @@ export function mountScoreboardRoutes(app, {
   }
 
   const commandContext=(req,user,role)=>({authorizeLocked:async(row,client)=>{if(user)return assertCanControlScoreboard(role,row.sede_id);const hash=createHash('sha256').update(req.params.token).digest('hex');if(row.control_token_revoked_at!=null||row.control_token_hash!==hash)throw Object.assign(new Error('Token de control revocado'),{status:401});return readNationsControlDelegation(client,row,{lock:true,actorId:'control-token:'+hash});},requestId:req.body?.requestId,epoch:req.body?.epoch,actorId:user?.id|| (req.params?.token ? 'control-token:'+createHash('sha256').update(req.params.token).digest('hex'):null)});
-  async function tryGamesMutation(partido,kind,context,team){
+  // Server-auth actor only (user.id + bounded public name); body/query actor is ignored.
+  const scoreboardAuditFor=(user,role,accion)=>['admin_club','super_admin'].includes(role?.rol)&&sedeOperationAuditEnabled(env)
+    ?{actor_id:user.id,actor_name:boundedPublicName(user),accion}
+    :null;
+  async function tryGamesMutation(partido,kind,context,team,auditContext=null){
     if(!nationsGamesEnabled){if(context?.epoch!==undefined)throw Object.assign(new Error('GAME_STORE_UNAVAILABLE'),{code:'GAME_STORE_UNAVAILABLE',status:503});return null;}
     if(!nationsGamesPool)throw Object.assign(new Error('GAME_STORE_UNAVAILABLE'),{code:'GAME_STORE_UNAVAILABLE',status:503});
     const tracked=await nationsGamesPool.query('SELECT match_id FROM nations_marker_private.nations_marker_match WHERE match_id=$1',[partido.id]);
     if(!tracked.rows.length){if(context?.epoch!==undefined)throw Object.assign(new Error('GAME_TRACKING_MISSING'),{code:'GAME_TRACKING_MISSING',status:409});return null;}
-    const out=await runGamesMutation({pool:nationsGamesPool,scoreboardId:partido.id,...context,kind,team,prepare:async locked=>{
+    const out=await runGamesMutation({pool:nationsGamesPool,scoreboardId:partido.id,...context,kind,team,auditContext,prepare:async locked=>{
       locked = stripCasualVirtuals(locked); // Nations authority never consumes casual policy.
       if(['reset','tiebreak'].includes(kind))assertScoreboardMutable(locked);else assertScoreboardScoringActive(locked);
       await assertScoreboardScoringSupported(supabaseAdmin,locked);
@@ -532,15 +536,15 @@ export function mountScoreboardRoutes(app, {
     await emitScoreboardUpdateSafe(io, saved.id, saved, supabaseAdmin, publicLineupPool);
     return {...await enrichPartidoWithVenue(supabaseAdmin, saved, publicLineupPool),gamesEpoch:out.gamesEpoch,trackingStatus:out.trackingStatus};
   }
-  async function handleRegistrarPunto(partido, equipo, context) {
-    const tracked=await tryGamesMutation(partido,'point',context,equipo);if(tracked)return tracked;
+  async function handleRegistrarPunto(partido, equipo, context, auditContext = null) {
+    const tracked=await tryGamesMutation(partido,'point',context,equipo,auditContext);if(tracked)return tracked;
     assertScoreboardScoringActive(partido);
     await assertScoreboardScoringSupported(supabaseAdmin, partido);
     const expectedUpdatedAt = partido.updated_at;
     const estadoAntes = partido.estado;
     const history = buildHistorialPuntoSnapshot(partido, equipo);
     registrarPunto(partido, equipo);
-    const saved = await savePartido(supabaseAdmin, partido, expectedUpdatedAt, { kind: 'point', history });
+    const saved = await savePartido(supabaseAdmin, partido, expectedUpdatedAt, { kind: 'point', history, ...(auditContext ? { auditContext } : {}) });
     await maybeSyncTorneoAfterScoreboardTerminated(supabaseAdmin, saved, estadoAntes);
     await maybeProcessCasualPadcoinsAfterScoreboardTerminated(supabaseAdmin, saved, estadoAntes);
     await emitScoreboardUpdateSafe(io, saved.id, saved, supabaseAdmin, publicLineupPool);
@@ -558,8 +562,8 @@ export function mountScoreboardRoutes(app, {
     };
   }
 
-  async function handleUndo(partido, context) {
-    const tracked=await tryGamesMutation(partido,'undo',context);if(tracked)return tracked;
+  async function handleUndo(partido, context, auditContext = null) {
+    const tracked=await tryGamesMutation(partido,'undo',context,null,auditContext);if(tracked)return tracked;
     assertScoreboardUndoAllowed(partido);
     await assertScoreboardScoringSupported(supabaseAdmin, partido);
     if (!Array.isArray(partido.historial_puntos) || partido.historial_puntos.length === 0) {
@@ -577,11 +581,11 @@ export function mountScoreboardRoutes(app, {
     applyHistorialPuntoSnapshot(partido, entry);
     if (finalClock) Object.assign(partido, finalClock);
     partido.historial_puntos = [];
-    return saveAndEmit(partido, expectedUpdatedAt, { kind: 'undo', historyId: entry.id });
+    return saveAndEmit(partido, expectedUpdatedAt, { kind: 'undo', historyId: entry.id, ...(auditContext ? { auditContext } : {}) });
   }
 
-  async function handleDeshacer(partido, context) {
-    const tracked=await tryGamesMutation(partido,'undo',context);if(tracked)return tracked;
+  async function handleDeshacer(partido, context, auditContext = null) {
+    const tracked=await tryGamesMutation(partido,'undo',context,null,auditContext);if(tracked)return tracked;
     assertScoreboardUndoAllowed(partido);
     await assertScoreboardScoringSupported(supabaseAdmin, partido);
     if (!Array.isArray(partido.historial_puntos) || partido.historial_puntos.length === 0) {
@@ -595,13 +599,13 @@ export function mountScoreboardRoutes(app, {
       applyHistorialPuntoSnapshot(partido, entry);
       if (finalClock) Object.assign(partido, finalClock);
       partido.historial_puntos = [];
-      return saveAndEmit(partido, expectedUpdatedAt, { kind: 'undo', historyId: entry.id });
+      return saveAndEmit(partido, expectedUpdatedAt, { kind: 'undo', historyId: entry.id, ...(auditContext ? { auditContext } : {}) });
     }
     // Older markers can have the embedded snapshot without an external row.
     const expectedUpdatedAt = partido.updated_at;
     deshacerPunto(partido);
     if (finalClock) Object.assign(partido, finalClock);
-    return saveAndEmit(partido, expectedUpdatedAt);
+    return saveAndEmit(partido, expectedUpdatedAt, auditContext ? { auditContext } : undefined);
   }
 
   async function handleSaque(partido) {
@@ -612,17 +616,17 @@ export function mountScoreboardRoutes(app, {
     return saveAndEmit(partido, expectedUpdatedAt);
   }
 
-  async function handleTiebreak(partido, context) {
-    const tracked=await tryGamesMutation(partido,'tiebreak',context);if(tracked)return tracked;
+  async function handleTiebreak(partido, context, auditContext = null) {
+    const tracked=await tryGamesMutation(partido,'tiebreak',context,null,auditContext);if(tracked)return tracked;
     assertScoreboardMutable(partido);
     await assertScoreboardScoringSupported(supabaseAdmin, partido);
     const expectedUpdatedAt = partido.updated_at;
     iniciarTiebreak(partido);
-    return saveAndEmit(partido, expectedUpdatedAt);
+    return saveAndEmit(partido, expectedUpdatedAt, auditContext ? { auditContext } : undefined);
   }
 
   async function handleCronometro(partido, accion, context, auditContext = null) {
-    if(accion==='reset'){const tracked=await tryGamesMutation(partido,'reset',context);if(tracked)return tracked;}
+    if(accion==='reset'){const tracked=await tryGamesMutation(partido,'reset',context,null,auditContext);if(tracked)return tracked;}
     assertScoreboardMutable(partido);
     const expectedUpdatedAt = partido.updated_at;
     if (accion === 'start') {
@@ -1285,7 +1289,7 @@ export function mountScoreboardRoutes(app, {
       const role = await resolveAuthRole(user, { fetchUserRoleRowForAuthUser, legacySuperAdminEmails });
       assertCanControlScoreboard(role, partido.sede_id);
 
-      const enriched = await handleRegistrarPunto(partido, equipo, commandContext(req,user,role));
+      const enriched = await handleRegistrarPunto(partido, equipo, commandContext(req,user,role), scoreboardAuditFor(user, role, 'scoreboard:point'));
       return res.json(enriched);
     } catch (err) {
       const st = err.status || 500;
@@ -1319,7 +1323,7 @@ export function mountScoreboardRoutes(app, {
       const role = await resolveAuthRole(user, { fetchUserRoleRowForAuthUser, legacySuperAdminEmails });
       assertCanControlScoreboard(role, partido.sede_id);
 
-      const enriched = await handleUndo(partido, commandContext(req,user,role));
+      const enriched = await handleUndo(partido, commandContext(req,user,role), scoreboardAuditFor(user, role, 'scoreboard:undo'));
       return res.json(enriched);
     } catch (err) {
       const st = err.status || 500;
@@ -1337,7 +1341,7 @@ export function mountScoreboardRoutes(app, {
       const role = await resolveAuthRole(user, { fetchUserRoleRowForAuthUser, legacySuperAdminEmails });
       assertCanControlScoreboard(role, partido.sede_id);
 
-      const enriched = await handleDeshacer(partido, commandContext(req,user,role));
+      const enriched = await handleDeshacer(partido, commandContext(req,user,role), scoreboardAuditFor(user, role, 'scoreboard:undo'));
       return res.json(enriched);
     } catch (err) {
       const st = err.status || 500;
@@ -1373,7 +1377,7 @@ export function mountScoreboardRoutes(app, {
       const role = await resolveAuthRole(user, { fetchUserRoleRowForAuthUser, legacySuperAdminEmails });
       assertCanControlScoreboard(role, partido.sede_id);
 
-      const enriched = await handleTiebreak(partido, commandContext(req,user,role));
+      const enriched = await handleTiebreak(partido, commandContext(req,user,role), scoreboardAuditFor(user, role, 'scoreboard:tiebreak'));
       return res.json(enriched);
     } catch (err) {
       const st = err.status || 500;
@@ -1398,8 +1402,8 @@ export function mountScoreboardRoutes(app, {
 
       // Preserve the existing admin_sede compatibility path; this QA audit
       // currently covers the persisted admin_club/super_admin contracts only.
-      const auditContext = ['admin_club','super_admin'].includes(role.rol) && (accion === 'start' || accion === 'pause') && sedeOperationAuditEnabled(env)
-        ? { actor_id: user.id, actor_name: boundedPublicName(user), accion: `scoreboard:clock:${accion}` }
+      const auditContext = ['admin_club','super_admin'].includes(role.rol) && ['start','pause','reset'].includes(accion) && sedeOperationAuditEnabled(env)
+        ? { actor_id: user.id, actor_name: boundedPublicName(user), accion: accion === 'reset' ? 'scoreboard:reset' : `scoreboard:clock:${accion}` }
         : null;
       const enriched = await handleCronometro(partido, accion, commandContext(req,user,role), auditContext);
       return res.json(enriched);
