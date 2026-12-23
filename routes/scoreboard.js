@@ -834,11 +834,12 @@ export function mountScoreboardRoutes(app, {
     },
   );
 
-  mountScoreboardScreenConfig({app,db:supabaseAdmin,enabled:casualScoringPolicyEnabled,authenticate:getAuthenticatedUser});
+  mountScoreboardScreenConfig({app,db:supabaseAdmin,enabled:casualScoringPolicyEnabled,authenticate:getAuthenticatedUser,
+    resolveRole:user=>resolveAuthRole(user,{fetchUserRoleRowForAuthUser,legacySuperAdminEmails}),env});
   mountScoreboardFreeMatches({app,db:supabaseAdmin,enabled:casualScoringPolicyEnabled,authenticate:getAuthenticatedUser,
     resolveRole:user=>resolveAuthRole(user,{fetchUserRoleRowForAuthUser,legacySuperAdminEmails}),authorize:assertCanControlScoreboard,
     present:async id=>enrichPartidoWithVenue(supabaseAdmin,await fetchPartido(supabaseAdmin,id),publicLineupPool),
-    publish:row=>emitScoreboardUpdateSafe(io,row.id,row,supabaseAdmin,publicLineupPool)});
+    publish:row=>emitScoreboardUpdateSafe(io,row.id,row,supabaseAdmin,publicLineupPool),env});
 
   app.post('/api/scoreboard/partidos/:id/revancha', async (req,res)=>{
     try {

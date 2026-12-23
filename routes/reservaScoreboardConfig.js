@@ -1,6 +1,7 @@
 import {playerScoreboardPolicyRequired,readPlayerScoreboardPolicyQa,upsertPlayerScoreboardConfigQa} from '../lib/playerScoreboardPolicyQa.js';
 import {releasePreparedReservaScoreboard,releaseCompletedReservaScoreboard} from '../lib/reservaScoreboardPreparedRelease.js';
 import {assertReservaScoreboardDue} from '../lib/reservaScoreboardTime.js';
+import {sedeOperationAuditEnabled,boundedPublicName} from '../lib/sedeOperationAudit.js';
 export const COLORES = Object.freeze(['#4f7cff','#ff4d4d','#2fc58a','#f5c24b','#9b7bff','#f97a3d','#e8e8ea','#5b5b63']);
 const TEAM_KEYS = new Set(['nombre','jugadores','color']);
 const RULE_KEYS = new Set(['sets','games','dif2','tb','third']);
@@ -182,8 +183,15 @@ export function mountReservaScoreboardConfigRoutes({ app, getAuthenticatedUser, 
       const expected = req.body?.expected_revision;
       if (!Number.isSafeInteger(expected) || expected < 0) return json(res, 400, { error: 'expected_revision inválido' });
       await assertReservaScoreboardDue(supabaseAdmin,reserva,{reservation:true,now:now()});
-      const { data, error } = await supabaseAdmin.rpc('reserva_scoreboard_open', { p_reserva_id: id, p_actor_user_id: auth.user.id, p_expected_revision: expected });
-      if (error) throw error;
+      const auditEnabled=sedeOperationAuditEnabled(env);
+      const role = auditEnabled && typeof resolveAdminRole === 'function' ? await resolveAdminRole(auth.user) : null;
+      if(auditEnabled&&!role?.rol)throw Object.assign(new Error('AUDIT_AUTH_CONTEXT_UNAVAILABLE'),{status:503});
+      const auditContext = ['admin_club','super_admin'].includes(role?.rol) && sedeOperationAuditEnabled(env)
+        ? { actor_id: auth.user.id, actor_name: boundedPublicName(auth.user), accion: 'scoreboard:reserva:open' }
+        : null;
+      const rpcName = auditContext ? 'reserva_scoreboard_open_audited' : 'reserva_scoreboard_open';
+      const { data, error } = await supabaseAdmin.rpc(rpcName, { p_reserva_id: id, p_actor_user_id: auth.user.id, p_expected_revision: expected, ...(auditContext ? { p_audit_context: auditContext } : {}) });
+      if(error){if(auditContext){const mapped={'PGRST202':503,'42883':503,'42P01':503,'42501':403,'22023':400,'22P02':400,'40001':409,'P0002':404}[error.code];if(mapped)error.status=mapped;}throw error;}
       if (data?.status === 'not_found') return json(res, 404, { error: 'No encontrada' });
       if (data?.status === 'conflict') return json(res, 409, { error: data.code || 'Conflicto', scoreboard_id: data.scoreboard_id || null });
       if (data?.status === 'blocked') return json(res, 409, { error: data.code });
