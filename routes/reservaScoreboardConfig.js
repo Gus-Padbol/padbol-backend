@@ -191,7 +191,7 @@ export function mountReservaScoreboardConfigRoutes({ app, getAuthenticatedUser, 
         : null;
       const rpcName = auditContext ? 'reserva_scoreboard_open_audited' : 'reserva_scoreboard_open';
       const { data, error } = await supabaseAdmin.rpc(rpcName, { p_reserva_id: id, p_actor_user_id: auth.user.id, p_expected_revision: expected, ...(auditContext ? { p_audit_context: auditContext } : {}) });
-      if(error){if(auditContext){const mapped={'PGRST202':503,'42883':503,'42P01':503,'42501':403,'22023':400,'22P02':400,'40001':409,'P0002':404}[error.code];if(mapped)error.status=mapped;}throw error;}
+      if(error){if(auditContext){const mapped={'PGRST202':503,'42883':503,'42P01':503,'42501':403,'22023':400,'22P02':400,'40001':409,'P0002':404}[error.code];if(mapped){error.status=mapped;if(mapped===503)error.message='El registro de cambios no está disponible. Volvé a intentar.';if(mapped===403)error.message='No tenés permiso para modificar esta sede.';}}throw error;}
       if (data?.status === 'not_found') return json(res, 404, { error: 'No encontrada' });
       if (data?.status === 'conflict') return json(res, 409, { error: data.code || 'Conflicto', scoreboard_id: data.scoreboard_id || null });
       if (data?.status === 'blocked') return json(res, 409, { error: data.code });

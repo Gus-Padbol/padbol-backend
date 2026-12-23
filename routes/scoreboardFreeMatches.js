@@ -15,7 +15,7 @@ export function mountScoreboardFreeMatches({app,db,enabled,authenticate,resolveR
      :null;
    const rpcName=auditContext?'scoreboard_free_create_audited':'scoreboard_free_create';
    const {data,error}=await db.rpc(rpcName,{p_id:raw.request_id,p_actor:user.id,p_sede:sid,p_cancha:court,p_config:config,p_serve:raw.saque_actual,...(auditContext?{p_audit_context:auditContext}:{})});
-   if(error){if(auditContext){const mapped={'PGRST202':503,'42883':503,'42P01':503,'42501':403,'22023':400,'22P02':400,'40001':409,'P0002':404}[error.code];if(mapped)error.status=mapped;}throw error;}
+   if(error){if(auditContext){const mapped={'PGRST202':503,'42883':503,'42P01':503,'42501':403,'22023':400,'22P02':400,'40001':409,'P0002':404}[error.code];if(mapped){error.status=mapped;if(mapped===503)error.message='El registro de cambios no está disponible. Volvé a intentar.';if(mapped===403)error.message='No tenés permiso para modificar esta sede.';}}throw error;}
    if(data?.status==='forbidden')return res.status(403).json({error:'Sin permiso para esta cancha'});
    if(!['created','existing'].includes(data?.status)){const messages={FREE_COURT_OCCUPIED:'La cancha ya tiene un partido. Actualiza y elige una cancha libre.',FREE_COURT_NOT_FOUND:'No se pudo confirmar la cancha elegida.',FREE_REQUEST_ID_CONFLICT:'Este armado ya cambió. Actualiza antes de continuar.'};return res.status(data?.status==='invalid'?400:409).json({error:messages[data?.code]||'Revisa los datos antes de crear el marcador'});}
    const row=await present(data.scoreboard_id);await publish(row);
