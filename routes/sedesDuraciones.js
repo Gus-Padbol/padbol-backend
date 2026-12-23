@@ -1,5 +1,7 @@
 import { requireSedeAdminForId } from '../lib/authAccess.js';
 import { normalizeDeporteNullable, normalizeSurgeDeporte } from '../src/pricing/resolveReservaBasePrice.js';
+import { sedeOperationAuditEnabled, boundedPublicName } from '../lib/sedeOperationAudit.js';
+import { createSedeDurationAudited, updateSedeDurationAudited, deleteSedeDurationAudited } from '../lib/sedeDurationAuditStore.js';
 
 function parseSedeId(raw) {
   const sid = parseInt(String(raw || '').trim(), 10);
@@ -62,9 +64,11 @@ function groupDuracionesByDeporte(rows) {
 
 export function mountSedesDuracionesRoutes(app, {
   supabaseAdmin,
+  pgPool,
   getAuthenticatedUser,
   fetchUserRoleRowForAuthUser,
   legacySuperAdminEmails = [],
+  env = process.env,
 }) {
   const adminDeps = {
     getAuthenticatedUser,
@@ -232,20 +236,30 @@ export function mountSedesDuracionesRoutes(app, {
         deporte,
       };
 
-      const { data, error } = await supabaseAdmin
-        .from('sedes_duraciones')
-        .insert(row)
-        .select('id, sede_id, duracion_minutos, precio, activo, deporte')
-        .limit(1);
-
-      if (error) {
-        if (isUniqueViolation(error)) {
-          return res.status(409).json({ error: 'Ya existe una duración con ese deporte y minutos' });
+      let created;
+      if (sedeOperationAuditEnabled(env)) {
+        if (!pgPool?.connect) throw Object.assign(new Error('QA_AUDIT_POOL_UNAVAILABLE'),{status:503});
+        try {
+          const result = await createSedeDurationAudited(pgPool, { sedeId: sid, actorId: auth.user.id, actorName: boundedPublicName(auth.user), row, env });
+          created = result.duracion;
+        } catch (err) {
+          if (isUniqueViolation(err)) return res.status(409).json({ error: 'Ya existe una duración con ese deporte y minutos' });
+          throw err;
         }
-        throw error;
+      } else {
+        const { data, error } = await supabaseAdmin
+          .from('sedes_duraciones')
+          .insert(row)
+          .select('id, sede_id, duracion_minutos, precio, activo, deporte')
+          .limit(1);
+        if (error) {
+          if (isUniqueViolation(error)) {
+            return res.status(409).json({ error: 'Ya existe una duración con ese deporte y minutos' });
+          }
+          throw error;
+        }
+        created = Array.isArray(data) ? data[0] : data;
       }
-
-      const created = Array.isArray(data) ? data[0] : data;
       return res.status(201).json({ duracion: created });
     } catch (err) {
       const st = err.status || 500;
@@ -300,22 +314,32 @@ export function mountSedesDuracionesRoutes(app, {
         return res.status(400).json({ error: 'Sin campos para actualizar' });
       }
 
-      const { data, error } = await supabaseAdmin
-        .from('sedes_duraciones')
-        .update(patch)
-        .eq('id', rowId)
-        .eq('sede_id', sid)
-        .select('id, sede_id, duracion_minutos, precio, activo, deporte')
-        .limit(1);
-
-      if (error) {
-        if (isUniqueViolation(error)) {
-          return res.status(409).json({ error: 'Ya existe una duración con ese deporte y minutos' });
+      let updated;
+      if (sedeOperationAuditEnabled(env)) {
+        if (!pgPool?.connect) throw Object.assign(new Error('QA_AUDIT_POOL_UNAVAILABLE'),{status:503});
+        try {
+          const result = await updateSedeDurationAudited(pgPool, { sedeId: sid, rowId, actorId: auth.user.id, actorName: boundedPublicName(auth.user), patch, env });
+          updated = result.duracion;
+        } catch (err) {
+          if (isUniqueViolation(err)) return res.status(409).json({ error: 'Ya existe una duración con ese deporte y minutos' });
+          throw err;
         }
-        throw error;
+      } else {
+        const { data, error } = await supabaseAdmin
+          .from('sedes_duraciones')
+          .update(patch)
+          .eq('id', rowId)
+          .eq('sede_id', sid)
+          .select('id, sede_id, duracion_minutos, precio, activo, deporte')
+          .limit(1);
+        if (error) {
+          if (isUniqueViolation(error)) {
+            return res.status(409).json({ error: 'Ya existe una duración con ese deporte y minutos' });
+          }
+          throw error;
+        }
+        updated = Array.isArray(data) ? data[0] : data;
       }
-
-      const updated = Array.isArray(data) ? data[0] : data;
       return res.json({ duracion: updated });
     } catch (err) {
       const st = err.status || 500;
@@ -344,17 +368,22 @@ export function mountSedesDuracionesRoutes(app, {
       if (fetchErr) throw fetchErr;
       if (!existing) return res.status(404).json({ error: 'Duración no encontrada' });
 
-      const { data, error } = await supabaseAdmin
-        .from('sedes_duraciones')
-        .update({ activo: false })
-        .eq('id', rowId)
-        .eq('sede_id', sid)
-        .select('id, sede_id, duracion_minutos, precio, activo, deporte')
-        .limit(1);
-
-      if (error) throw error;
-
-      const updated = Array.isArray(data) ? data[0] : data;
+      let updated;
+      if (sedeOperationAuditEnabled(env)) {
+        if (!pgPool?.connect) throw Object.assign(new Error('QA_AUDIT_POOL_UNAVAILABLE'),{status:503});
+        const result = await deleteSedeDurationAudited(pgPool, { sedeId: sid, rowId, actorId: auth.user.id, actorName: boundedPublicName(auth.user), env });
+        updated = result.duracion;
+      } else {
+        const { data, error } = await supabaseAdmin
+          .from('sedes_duraciones')
+          .update({ activo: false })
+          .eq('id', rowId)
+          .eq('sede_id', sid)
+          .select('id, sede_id, duracion_minutos, precio, activo, deporte')
+          .limit(1);
+        if (error) throw error;
+        updated = Array.isArray(data) ? data[0] : data;
+      }
       return res.json({ duracion: updated, soft_deleted: true });
     } catch (err) {
       const st = err.status || 500;

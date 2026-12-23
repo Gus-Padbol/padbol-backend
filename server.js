@@ -1443,9 +1443,11 @@ mountStorePublicRoutes(app, {
 mountBookingCapabilities(app);
 mountSedesDuracionesRoutes(app, {
   supabaseAdmin,
+  pgPool,
   getAuthenticatedUser,
   fetchUserRoleRowForAuthUser,
   legacySuperAdminEmails: LEGACY_SUPER_ADMIN_EMAILS_API,
+  env: process.env,
 });
 mountAdminJugadoresRoutes(app, {
   supabaseAdmin,

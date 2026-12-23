@@ -30,7 +30,7 @@ create table public.sedes_operacion_auditoria (
   actor_user_id uuid not null,
   actor_name text,
   actor_role text not null check(actor_role in ('admin_club','super_admin')),
-  accion text not null check(accion in ('mi_sede_settings:update','mi_sede_horario:update','sede_profile:update')),
+  accion text not null check(accion in ('mi_sede_settings:update','mi_sede_horario:update','sede_profile:update','sede_duration:create','sede_duration:update','sede_duration:delete')),
   resumen text,
   revision integer,
   created_at timestamptz not null default clock_timestamp()
