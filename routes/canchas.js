@@ -8,6 +8,7 @@ import {
 import { requireSedeAdminForId } from '../lib/authAccess.js';
 import { resolveHttpStatus } from '../lib/httpErrors.js';
 import { assertCanchaRequestLifecycle } from '../lib/canchaLifecycle.js';
+import { sedeOperationAuditEnabled, boundedPublicName } from '../lib/sedeOperationAudit.js';
 
 function parsePositiveId(raw) {
   const n = parseInt(String(raw ?? '').trim(), 10);
@@ -65,7 +66,9 @@ export function mountCanchasRoutes(app, {
   getAuthenticatedUser,
   fetchUserRoleRowForAuthUser,
   legacySuperAdminEmails = [],
+  env = process.env,
 }) {
+  const useAtomic = () => atomicWritesEnabled || sedeOperationAuditEnabled(env);
   const adminDeps = {
     getAuthenticatedUser,
     fetchUserRoleRowForAuthUser,
@@ -157,10 +160,10 @@ export function mountCanchasRoutes(app, {
       if (!depWrite.ok) return res.status(depWrite.status).json({ error: depWrite.error });
 
       // Explicit rollout only: OFF preserves historical behavior, not a repair claim.
-      if(atomicWritesEnabled){
+      if(useAtomic()){
         const patch={nombre:nombreVal.nombre,estado,...depWrite.patch};
         if(descripcion)patch.descripcion=descripcion;
-        const {row:created,all}=await writeCanchaCatalogAtomic({pgPool,sedeId:id,patch});
+        const {row:created,all}=await writeCanchaCatalogAtomic({pgPool,sedeId:id,patch,actor:{id:auth.user.id,name:boundedPublicName(auth.user)},env});
         return res.status(201).json({cancha:mapCanchaAdminDto(created,all)});
       }
       const existing = await fetchCanchasRowsForSede(supabaseAdmin, id);
@@ -255,8 +258,8 @@ export function mountCanchasRoutes(app, {
         return res.status(400).json({ error: 'Ningún campo reconocido para actualizar' });
       }
 
-      if(atomicWritesEnabled){
-        const {row:updated,all}=await writeCanchaCatalogAtomic({pgPool,sedeId:row.sede_id,canchaId:cid,patch});
+      if(useAtomic()){
+        const {row:updated,all}=await writeCanchaCatalogAtomic({pgPool,sedeId:row.sede_id,canchaId:cid,patch,actor:{id:auth.user.id,name:boundedPublicName(auth.user)},env});
         return res.json({cancha:mapCanchaAdminDto(updated,all)});
       }
       const { data: updated, error } = await supabaseAdmin

@@ -1386,6 +1386,7 @@ mountCanchasRoutes(app, {
   getAuthenticatedUser,
   fetchUserRoleRowForAuthUser,
   legacySuperAdminEmails: LEGACY_SUPER_ADMIN_EMAILS_API,
+  env: process.env,
 });
 mountSurgeRoutes(app, {
   supabaseAdmin,
