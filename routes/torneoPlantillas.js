@@ -1,6 +1,8 @@
 import {assertQaRuntime,createQaGuardedPool,qaGuardRequired} from '../lib/sedeQaRuntimeGuard.js';
 import { requireSedeAdminForId } from '../lib/authAccess.js';
 import { createTorneoPlantillaRepository } from '../lib/torneos/torneoPlantillaRepository.js';
+import { createTorneoPlantillaAuditStore } from '../lib/torneos/torneoPlantillaAuditStore.js';
+import { boundedPublicName, sedeOperationAuditEnabled } from '../lib/sedeOperationAudit.js';
 import {
   hashTorneoPlantillaPayload,
   normalizeTorneoPlantillaConfig,
@@ -40,7 +42,8 @@ export function mountTorneoPlantillasRoutes(app, {
   const qaExtras=qaGuardRequired(runtime,env);
   if(qaExtras)assertQaRuntime(runtime,env);
   const qaPool=qaExtras?createQaGuardedPool(pgPool,{runtime,env}):null;
-  const repo = createTorneoPlantillaRepository({ db: supabaseAdmin,qaExtras,qaPool });
+  const auditStore=createTorneoPlantillaAuditStore({pool:qaPool||pgPool});
+  const repo = createTorneoPlantillaRepository({ db: supabaseAdmin,qaExtras,qaPool,env,auditStore });
 
   async function authorize(req, res, sedeId) {
     const auth=await requireSedeAdminForId(req, res, sedeId, authDeps);
@@ -70,13 +73,21 @@ export function mountTorneoPlantillasRoutes(app, {
       const config = normalizeTorneoPlantillaConfig(req.body.config,{qaExtras});
       const requestHash = hashTorneoPlantillaPayload(nombre, config);
       const idempotencyKey = headerKey(req);
+      if (sedeOperationAuditEnabled(env)) {
+        // Audit path: a single audited create handles both the first write and an
+        // idempotent replay with fresh role/venue/CAS + exactly-once audit.
+        const created = await repo.create({
+          sedeId, createdBy: auth.user.id, nombre, config, idempotencyKey, requestHash, actorName: boundedPublicName(auth.user),
+        });
+        return res.json({ ok: true, plantilla: created.plantilla, idempotent: created.idempotent });
+      }
       const existing = await repo.findIdempotent({ sedeId, createdBy: auth.user.id, idempotencyKey });
       if (existing) {
         if (existing.requestHash !== requestHash) return res.status(409).json({ error: 'Idempotency-Key reutilizada con otro contenido.', code: 'TEMPLATE_IDEMPOTENCY_CONFLICT' });
         return res.json({ ok: true, plantilla: existing.plantilla, idempotent: true });
       }
       const created = await repo.create({
-        sedeId, createdBy: auth.user.id, nombre, config, idempotencyKey, requestHash,
+        sedeId, createdBy: auth.user.id, nombre, config, idempotencyKey, requestHash, actorName: boundedPublicName(auth.user),
       });
       if (created.idempotent && created.requestHash !== requestHash) return res.status(409).json({ error: 'Idempotency-Key reutilizada con otro contenido.', code: 'TEMPLATE_IDEMPOTENCY_CONFLICT' });
       return res.json({ ok: true, plantilla: created.plantilla, idempotent: created.idempotent });
@@ -90,8 +101,9 @@ export function mountTorneoPlantillasRoutes(app, {
       const sedeId = parsePositiveId(req.params.sedeId);
       const plantillaId = parsePositiveId(req.params.plantillaId);
       if (!sedeId || !plantillaId) return res.status(400).json({ error: 'Identificador inválido.' });
-      if (!await authorize(req, res, sedeId)) return;
-      const deleted = await repo.softDelete({ sedeId, plantillaId });
+      const auth=await authorize(req,res,sedeId);
+      if(!auth)return;
+      const deleted = await repo.softDelete({ sedeId, plantillaId, actorId: auth.user.id, actorName: boundedPublicName(auth.user) });
       if (!deleted) return res.status(404).json({ error: 'Plantilla no encontrada.' });
       return res.json({ ok: true });
     } catch (error) {
