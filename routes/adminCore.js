@@ -1,4 +1,9 @@
 import { requireAdminUser, requireSuperAdminUser } from '../lib/authAccess.js';
+import { hasCompleteTerritorialScope, filterSedesByTerritorialScope } from '../lib/adminTerritorialScope.js';
+import {
+  parseSection, parsePageParams, validateVenueCatalog, mapSedePublic,
+  listTorneos, listJugadores, mapTorneoPublic,
+} from '../lib/representanteListsService.js';
 
 import { redactSedePaymentValues } from '../utils/sedePublicSelect.js';
 
@@ -49,6 +54,7 @@ async function safeCount(queryFactory) {
 
 export function mountAdminCoreRoutes(app, {
   supabaseAdmin,
+  pgPool,
   getAuthenticatedUser,
   fetchUserRoleRowForAuthUser,
   legacySuperAdminEmails = [],
@@ -104,6 +110,60 @@ export function mountAdminCoreRoutes(app, {
       return res.status(500).json({ error: 'No se pudo resolver el alcance de sedes' });
     }
   });
+
+   // Read-only Representante (admin_nacional) territorial lists. One section per
+   // request so frontend loading/errors/pagination stay independent. Scope is
+   // always fresh server authority; never a client country/scope override.
+   app.get('/api/admin/representante/listas', async (req, res) => {
+     try {
+       if (!resolveTerritorialScope || !sedesPermitidasPorScope) return res.status(501).json({ error: 'No disponible' });
+       const section = parseSection(req.query?.section);
+       const { limit, offset } = parsePageParams(req.query || {});
+
+       const scope = await resolveTerritorialScope(req);
+       if (!scope) return res.status(401).json({ error: 'No autorizado' });
+       if (scope.rol !== 'admin_nacional') return res.status(403).json({ error: 'No autorizado' });
+       if (scope.superA) return res.status(403).json({ error: 'No autorizado' });
+       const alcance = scope.alcance;
+       if (alcance === 'global' || !['pais', 'provincia', 'ciudad'].includes(alcance) || !hasCompleteTerritorialScope(scope)) {
+         return res.status(403).json({ error: 'Alcance territorial incompleto o no admitido' });
+       }
+
+       const allowed = await sedesPermitidasPorScope(scope);
+       if (allowed?.mode !== alcance) {
+         return res.status(502).json({ error: 'Alcance de sedes no admitido' });
+       }
+       const rawSedes = allowed?.sedes;
+       if (!Array.isArray(rawSedes) || filterSedesByTerritorialScope(scope,rawSedes).length !== rawSedes.length) return res.status(502).json({ error: 'Catálogo territorial inválido' });
+       const ids = validateVenueCatalog(rawSedes);
+
+       const base = { alcance, pais: scope.pais, provincia: scope.provincia, ciudad: scope.ciudad };
+       const sorted = [...rawSedes].sort((a, b) => String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es'));
+
+       if (section === 'sedes') {
+         return res.json({ ...base, section, status: 'ready', rows: sorted.slice(offset, offset + limit).map(mapSedePublic), total: sorted.length, offset, limit });
+       }
+       if (section === 'altas') {
+         const altas = sorted.filter((sede) => ['provisoria', 'habilitada', 'revocada'].includes(String(sede.alta_estado || '')));
+         return res.json({ ...base, section, status: 'ready', rows: altas.slice(offset, offset + limit).map(mapSedePublic), total: altas.length, offset, limit });
+       }
+       if (ids.length && !pgPool) return res.status(503).json({ error: 'Base de datos no disponible' });
+       if (section === 'torneos') {
+         const venuesById = new Map(sorted.map((sede) => [Number(sede.id), sede]));
+         const result = await listTorneos(pgPool, { ids, limit, offset });
+         return res.json({ ...base, section, status: 'ready', rows: result.rows.map((row) => mapTorneoPublic(row, venuesById)), total: result.total, offset, limit });
+       }
+       if (section === 'jugadores') {
+         const result = await listJugadores(pgPool, { ids, limit, offset });
+         return res.json({ ...base, section, status: 'ready', rows: result.rows, total: result.total, offset, limit });
+       }
+       return res.status(400).json({ error: 'Sección no admitida' });
+     } catch (error) {
+       const status = error?.status || 500;
+       console.error('GET /api/admin/representante/listas:', error.message);
+       return res.status([400,502].includes(status) ? status : 503).json({ error: status === 400 ? (error.message || 'Parámetros inválidos') : 'No se pudieron cargar las listas' });
+     }
+   });
 
   app.get('/api/admin/roles', async (req, res) => {
     try {

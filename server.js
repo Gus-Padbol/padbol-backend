@@ -1453,6 +1453,7 @@ mountAdminJugadoresRoutes(app, {
   legacySuperAdminEmails: LEGACY_SUPER_ADMIN_EMAILS_API,
 });
 mountAdminCoreRoutes(app, {
+  pgPool,
   resolveTerritorialScope: (req) => releaseServices.adminListScopeFromRequest(req),
   sedesPermitidasPorScope: (scope) => releaseServices.sedesPermitidasPorScope(scope),
   supabaseAdmin,
