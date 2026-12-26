@@ -1,0 +1,1148 @@
+{
+  "catalog": "pds881-closed-voice-catalog",
+  "state": "CLOSED",
+  "asset_state": "MISSING_APPROVED_RECORDING",
+  "version": "1",
+  "purpose": "Documentation-only closed voice catalog for approved court speaker phrases. Pure text; no synthesis, network, model, or provider.",
+  "separation_note": "Separate from the runtime lib/courtVoiceCatalog.json hashes and courtVoiceAudio/courtVoiceSynthesis API contracts; this file does not alter those contracts.",
+  "phrase_id_scheme": "Deterministic semantic IDs shared across voices: score_<a>_<b> for normal pairs, equal_15/deuce, advantage/game/set/winner with _a/_b team suffix, tie_break/super_tie_break, number_0..number_20, turn_15/turn_5/turn_1/turn_end/return_ball.",
+  "wav_name_scheme": "Proposed WAV filename per voice: voz/<alias>/<phraseId>.wav (24 kHz mono 16-bit PCM, matching the existing runtime WAV transport format).",
+  "voices": [
+    {
+      "alias": "tomas",
+      "lang": "es-AR",
+      "gender": "Masculina",
+      "phrases": [
+        {
+          "id": "score_0_0",
+          "text": "cero, cero",
+          "wav": "voz/tomas/score_0_0.wav"
+        },
+        {
+          "id": "score_0_15",
+          "text": "cero, quince",
+          "wav": "voz/tomas/score_0_15.wav"
+        },
+        {
+          "id": "score_0_30",
+          "text": "cero, treinta",
+          "wav": "voz/tomas/score_0_30.wav"
+        },
+        {
+          "id": "score_0_40",
+          "text": "cero, cuarenta",
+          "wav": "voz/tomas/score_0_40.wav"
+        },
+        {
+          "id": "score_15_0",
+          "text": "quince, cero",
+          "wav": "voz/tomas/score_15_0.wav"
+        },
+        {
+          "id": "score_15_15",
+          "text": "quince, quince",
+          "wav": "voz/tomas/score_15_15.wav"
+        },
+        {
+          "id": "score_15_30",
+          "text": "quince, treinta",
+          "wav": "voz/tomas/score_15_30.wav"
+        },
+        {
+          "id": "score_15_40",
+          "text": "quince, cuarenta",
+          "wav": "voz/tomas/score_15_40.wav"
+        },
+        {
+          "id": "score_30_0",
+          "text": "treinta, cero",
+          "wav": "voz/tomas/score_30_0.wav"
+        },
+        {
+          "id": "score_30_15",
+          "text": "treinta, quince",
+          "wav": "voz/tomas/score_30_15.wav"
+        },
+        {
+          "id": "score_30_30",
+          "text": "treinta, treinta",
+          "wav": "voz/tomas/score_30_30.wav"
+        },
+        {
+          "id": "score_30_40",
+          "text": "treinta, cuarenta",
+          "wav": "voz/tomas/score_30_40.wav"
+        },
+        {
+          "id": "score_40_0",
+          "text": "cuarenta, cero",
+          "wav": "voz/tomas/score_40_0.wav"
+        },
+        {
+          "id": "score_40_15",
+          "text": "cuarenta, quince",
+          "wav": "voz/tomas/score_40_15.wav"
+        },
+        {
+          "id": "score_40_30",
+          "text": "cuarenta, treinta",
+          "wav": "voz/tomas/score_40_30.wav"
+        },
+        {
+          "id": "score_40_40",
+          "text": "cuarenta, cuarenta",
+          "wav": "voz/tomas/score_40_40.wav"
+        },
+        {
+          "id": "equal_15",
+          "text": "quince iguales",
+          "wav": "voz/tomas/equal_15.wav"
+        },
+        {
+          "id": "deuce",
+          "text": "Iguales",
+          "wav": "voz/tomas/deuce.wav"
+        },
+        {
+          "id": "advantage_a",
+          "text": "Ventaja para el equipo A",
+          "wav": "voz/tomas/advantage_a.wav"
+        },
+        {
+          "id": "advantage_b",
+          "text": "Ventaja para el equipo B",
+          "wav": "voz/tomas/advantage_b.wav"
+        },
+        {
+          "id": "game_a",
+          "text": "Juego para el equipo A",
+          "wav": "voz/tomas/game_a.wav"
+        },
+        {
+          "id": "game_b",
+          "text": "Juego para el equipo B",
+          "wav": "voz/tomas/game_b.wav"
+        },
+        {
+          "id": "set_a",
+          "text": "Set para el equipo A",
+          "wav": "voz/tomas/set_a.wav"
+        },
+        {
+          "id": "set_b",
+          "text": "Set para el equipo B",
+          "wav": "voz/tomas/set_b.wav"
+        },
+        {
+          "id": "winner_a",
+          "text": "Partido finalizado. Ganador: equipo A",
+          "wav": "voz/tomas/winner_a.wav"
+        },
+        {
+          "id": "winner_b",
+          "text": "Partido finalizado. Ganador: equipo B",
+          "wav": "voz/tomas/winner_b.wav"
+        },
+        {
+          "id": "tie_break",
+          "text": "Tie-break",
+          "wav": "voz/tomas/tie_break.wav"
+        },
+        {
+          "id": "super_tie_break",
+          "text": "Super tie-break",
+          "wav": "voz/tomas/super_tie_break.wav"
+        },
+        {
+          "id": "number_0",
+          "text": "cero",
+          "wav": "voz/tomas/number_0.wav"
+        },
+        {
+          "id": "number_1",
+          "text": "uno",
+          "wav": "voz/tomas/number_1.wav"
+        },
+        {
+          "id": "number_2",
+          "text": "dos",
+          "wav": "voz/tomas/number_2.wav"
+        },
+        {
+          "id": "number_3",
+          "text": "tres",
+          "wav": "voz/tomas/number_3.wav"
+        },
+        {
+          "id": "number_4",
+          "text": "cuatro",
+          "wav": "voz/tomas/number_4.wav"
+        },
+        {
+          "id": "number_5",
+          "text": "cinco",
+          "wav": "voz/tomas/number_5.wav"
+        },
+        {
+          "id": "number_6",
+          "text": "seis",
+          "wav": "voz/tomas/number_6.wav"
+        },
+        {
+          "id": "number_7",
+          "text": "siete",
+          "wav": "voz/tomas/number_7.wav"
+        },
+        {
+          "id": "number_8",
+          "text": "ocho",
+          "wav": "voz/tomas/number_8.wav"
+        },
+        {
+          "id": "number_9",
+          "text": "nueve",
+          "wav": "voz/tomas/number_9.wav"
+        },
+        {
+          "id": "number_10",
+          "text": "diez",
+          "wav": "voz/tomas/number_10.wav"
+        },
+        {
+          "id": "number_11",
+          "text": "once",
+          "wav": "voz/tomas/number_11.wav"
+        },
+        {
+          "id": "number_12",
+          "text": "doce",
+          "wav": "voz/tomas/number_12.wav"
+        },
+        {
+          "id": "number_13",
+          "text": "trece",
+          "wav": "voz/tomas/number_13.wav"
+        },
+        {
+          "id": "number_14",
+          "text": "catorce",
+          "wav": "voz/tomas/number_14.wav"
+        },
+        {
+          "id": "number_15",
+          "text": "quince",
+          "wav": "voz/tomas/number_15.wav"
+        },
+        {
+          "id": "number_16",
+          "text": "dieciséis",
+          "wav": "voz/tomas/number_16.wav"
+        },
+        {
+          "id": "number_17",
+          "text": "diecisiete",
+          "wav": "voz/tomas/number_17.wav"
+        },
+        {
+          "id": "number_18",
+          "text": "dieciocho",
+          "wav": "voz/tomas/number_18.wav"
+        },
+        {
+          "id": "number_19",
+          "text": "diecinueve",
+          "wav": "voz/tomas/number_19.wav"
+        },
+        {
+          "id": "number_20",
+          "text": "veinte",
+          "wav": "voz/tomas/number_20.wav"
+        },
+        {
+          "id": "turn_15",
+          "text": "En quince minutos termina tu turno",
+          "wav": "voz/tomas/turn_15.wav"
+        },
+        {
+          "id": "turn_5",
+          "text": "En cinco minutos termina tu turno",
+          "wav": "voz/tomas/turn_5.wav"
+        },
+        {
+          "id": "turn_1",
+          "text": "Queda un minuto",
+          "wav": "voz/tomas/turn_1.wav"
+        },
+        {
+          "id": "turn_end",
+          "text": "Terminó el turno. Tienen treinta segundos para retirarse",
+          "wav": "voz/tomas/turn_end.wav"
+        },
+        {
+          "id": "return_ball",
+          "text": "Recuerden devolver el balón",
+          "wav": "voz/tomas/return_ball.wav"
+        },
+        {
+          "id": "equal_40_long",
+          "text": "cuarenta iguales",
+          "wav": "voz/tomas/equal_40_long.wav"
+        }
+      ]
+    },
+    {
+      "alias": "tomasa",
+      "lang": "es-AR",
+      "gender": "Femenina",
+      "phrases": [
+        {
+          "id": "score_0_0",
+          "text": "cero, cero",
+          "wav": "voz/tomasa/score_0_0.wav"
+        },
+        {
+          "id": "score_0_15",
+          "text": "cero, quince",
+          "wav": "voz/tomasa/score_0_15.wav"
+        },
+        {
+          "id": "score_0_30",
+          "text": "cero, treinta",
+          "wav": "voz/tomasa/score_0_30.wav"
+        },
+        {
+          "id": "score_0_40",
+          "text": "cero, cuarenta",
+          "wav": "voz/tomasa/score_0_40.wav"
+        },
+        {
+          "id": "score_15_0",
+          "text": "quince, cero",
+          "wav": "voz/tomasa/score_15_0.wav"
+        },
+        {
+          "id": "score_15_15",
+          "text": "quince, quince",
+          "wav": "voz/tomasa/score_15_15.wav"
+        },
+        {
+          "id": "score_15_30",
+          "text": "quince, treinta",
+          "wav": "voz/tomasa/score_15_30.wav"
+        },
+        {
+          "id": "score_15_40",
+          "text": "quince, cuarenta",
+          "wav": "voz/tomasa/score_15_40.wav"
+        },
+        {
+          "id": "score_30_0",
+          "text": "treinta, cero",
+          "wav": "voz/tomasa/score_30_0.wav"
+        },
+        {
+          "id": "score_30_15",
+          "text": "treinta, quince",
+          "wav": "voz/tomasa/score_30_15.wav"
+        },
+        {
+          "id": "score_30_30",
+          "text": "treinta, treinta",
+          "wav": "voz/tomasa/score_30_30.wav"
+        },
+        {
+          "id": "score_30_40",
+          "text": "treinta, cuarenta",
+          "wav": "voz/tomasa/score_30_40.wav"
+        },
+        {
+          "id": "score_40_0",
+          "text": "cuarenta, cero",
+          "wav": "voz/tomasa/score_40_0.wav"
+        },
+        {
+          "id": "score_40_15",
+          "text": "cuarenta, quince",
+          "wav": "voz/tomasa/score_40_15.wav"
+        },
+        {
+          "id": "score_40_30",
+          "text": "cuarenta, treinta",
+          "wav": "voz/tomasa/score_40_30.wav"
+        },
+        {
+          "id": "score_40_40",
+          "text": "cuarenta, cuarenta",
+          "wav": "voz/tomasa/score_40_40.wav"
+        },
+        {
+          "id": "equal_15",
+          "text": "quince iguales",
+          "wav": "voz/tomasa/equal_15.wav"
+        },
+        {
+          "id": "deuce",
+          "text": "Iguales",
+          "wav": "voz/tomasa/deuce.wav"
+        },
+        {
+          "id": "advantage_a",
+          "text": "Ventaja para el equipo A",
+          "wav": "voz/tomasa/advantage_a.wav"
+        },
+        {
+          "id": "advantage_b",
+          "text": "Ventaja para el equipo B",
+          "wav": "voz/tomasa/advantage_b.wav"
+        },
+        {
+          "id": "game_a",
+          "text": "Juego para el equipo A",
+          "wav": "voz/tomasa/game_a.wav"
+        },
+        {
+          "id": "game_b",
+          "text": "Juego para el equipo B",
+          "wav": "voz/tomasa/game_b.wav"
+        },
+        {
+          "id": "set_a",
+          "text": "Set para el equipo A",
+          "wav": "voz/tomasa/set_a.wav"
+        },
+        {
+          "id": "set_b",
+          "text": "Set para el equipo B",
+          "wav": "voz/tomasa/set_b.wav"
+        },
+        {
+          "id": "winner_a",
+          "text": "Partido finalizado. Ganador: equipo A",
+          "wav": "voz/tomasa/winner_a.wav"
+        },
+        {
+          "id": "winner_b",
+          "text": "Partido finalizado. Ganador: equipo B",
+          "wav": "voz/tomasa/winner_b.wav"
+        },
+        {
+          "id": "tie_break",
+          "text": "Tie-break",
+          "wav": "voz/tomasa/tie_break.wav"
+        },
+        {
+          "id": "super_tie_break",
+          "text": "Super tie-break",
+          "wav": "voz/tomasa/super_tie_break.wav"
+        },
+        {
+          "id": "number_0",
+          "text": "cero",
+          "wav": "voz/tomasa/number_0.wav"
+        },
+        {
+          "id": "number_1",
+          "text": "uno",
+          "wav": "voz/tomasa/number_1.wav"
+        },
+        {
+          "id": "number_2",
+          "text": "dos",
+          "wav": "voz/tomasa/number_2.wav"
+        },
+        {
+          "id": "number_3",
+          "text": "tres",
+          "wav": "voz/tomasa/number_3.wav"
+        },
+        {
+          "id": "number_4",
+          "text": "cuatro",
+          "wav": "voz/tomasa/number_4.wav"
+        },
+        {
+          "id": "number_5",
+          "text": "cinco",
+          "wav": "voz/tomasa/number_5.wav"
+        },
+        {
+          "id": "number_6",
+          "text": "seis",
+          "wav": "voz/tomasa/number_6.wav"
+        },
+        {
+          "id": "number_7",
+          "text": "siete",
+          "wav": "voz/tomasa/number_7.wav"
+        },
+        {
+          "id": "number_8",
+          "text": "ocho",
+          "wav": "voz/tomasa/number_8.wav"
+        },
+        {
+          "id": "number_9",
+          "text": "nueve",
+          "wav": "voz/tomasa/number_9.wav"
+        },
+        {
+          "id": "number_10",
+          "text": "diez",
+          "wav": "voz/tomasa/number_10.wav"
+        },
+        {
+          "id": "number_11",
+          "text": "once",
+          "wav": "voz/tomasa/number_11.wav"
+        },
+        {
+          "id": "number_12",
+          "text": "doce",
+          "wav": "voz/tomasa/number_12.wav"
+        },
+        {
+          "id": "number_13",
+          "text": "trece",
+          "wav": "voz/tomasa/number_13.wav"
+        },
+        {
+          "id": "number_14",
+          "text": "catorce",
+          "wav": "voz/tomasa/number_14.wav"
+        },
+        {
+          "id": "number_15",
+          "text": "quince",
+          "wav": "voz/tomasa/number_15.wav"
+        },
+        {
+          "id": "number_16",
+          "text": "dieciséis",
+          "wav": "voz/tomasa/number_16.wav"
+        },
+        {
+          "id": "number_17",
+          "text": "diecisiete",
+          "wav": "voz/tomasa/number_17.wav"
+        },
+        {
+          "id": "number_18",
+          "text": "dieciocho",
+          "wav": "voz/tomasa/number_18.wav"
+        },
+        {
+          "id": "number_19",
+          "text": "diecinueve",
+          "wav": "voz/tomasa/number_19.wav"
+        },
+        {
+          "id": "number_20",
+          "text": "veinte",
+          "wav": "voz/tomasa/number_20.wav"
+        },
+        {
+          "id": "turn_15",
+          "text": "En quince minutos termina tu turno",
+          "wav": "voz/tomasa/turn_15.wav"
+        },
+        {
+          "id": "turn_5",
+          "text": "En cinco minutos termina tu turno",
+          "wav": "voz/tomasa/turn_5.wav"
+        },
+        {
+          "id": "turn_1",
+          "text": "Queda un minuto",
+          "wav": "voz/tomasa/turn_1.wav"
+        },
+        {
+          "id": "turn_end",
+          "text": "Terminó el turno. Tienen treinta segundos para retirarse",
+          "wav": "voz/tomasa/turn_end.wav"
+        },
+        {
+          "id": "return_ball",
+          "text": "Recuerden devolver el balón",
+          "wav": "voz/tomasa/return_ball.wav"
+        },
+        {
+          "id": "equal_40_long",
+          "text": "cuarenta iguales",
+          "wav": "voz/tomasa/equal_40_long.wav"
+        }
+      ]
+    },
+    {
+      "alias": "heart",
+      "lang": "en",
+      "gender": "Femenina",
+      "phrases": [
+        {
+          "id": "score_0_0",
+          "text": "love, love",
+          "wav": "voz/heart/score_0_0.wav"
+        },
+        {
+          "id": "score_0_15",
+          "text": "love, fifteen",
+          "wav": "voz/heart/score_0_15.wav"
+        },
+        {
+          "id": "score_0_30",
+          "text": "love, thirty",
+          "wav": "voz/heart/score_0_30.wav"
+        },
+        {
+          "id": "score_0_40",
+          "text": "love, forty",
+          "wav": "voz/heart/score_0_40.wav"
+        },
+        {
+          "id": "score_15_0",
+          "text": "fifteen, love",
+          "wav": "voz/heart/score_15_0.wav"
+        },
+        {
+          "id": "score_15_15",
+          "text": "fifteen, fifteen",
+          "wav": "voz/heart/score_15_15.wav"
+        },
+        {
+          "id": "score_15_30",
+          "text": "fifteen, thirty",
+          "wav": "voz/heart/score_15_30.wav"
+        },
+        {
+          "id": "score_15_40",
+          "text": "fifteen, forty",
+          "wav": "voz/heart/score_15_40.wav"
+        },
+        {
+          "id": "score_30_0",
+          "text": "thirty, love",
+          "wav": "voz/heart/score_30_0.wav"
+        },
+        {
+          "id": "score_30_15",
+          "text": "thirty, fifteen",
+          "wav": "voz/heart/score_30_15.wav"
+        },
+        {
+          "id": "score_30_30",
+          "text": "thirty, thirty",
+          "wav": "voz/heart/score_30_30.wav"
+        },
+        {
+          "id": "score_30_40",
+          "text": "thirty, forty",
+          "wav": "voz/heart/score_30_40.wav"
+        },
+        {
+          "id": "score_40_0",
+          "text": "forty, love",
+          "wav": "voz/heart/score_40_0.wav"
+        },
+        {
+          "id": "score_40_15",
+          "text": "forty, fifteen",
+          "wav": "voz/heart/score_40_15.wav"
+        },
+        {
+          "id": "score_40_30",
+          "text": "forty, thirty",
+          "wav": "voz/heart/score_40_30.wav"
+        },
+        {
+          "id": "score_40_40",
+          "text": "forty, forty",
+          "wav": "voz/heart/score_40_40.wav"
+        },
+        {
+          "id": "equal_15",
+          "text": "fifteen all",
+          "wav": "voz/heart/equal_15.wav"
+        },
+        {
+          "id": "deuce",
+          "text": "Deuce",
+          "wav": "voz/heart/deuce.wav"
+        },
+        {
+          "id": "advantage_a",
+          "text": "Advantage, team A",
+          "wav": "voz/heart/advantage_a.wav"
+        },
+        {
+          "id": "advantage_b",
+          "text": "Advantage, team B",
+          "wav": "voz/heart/advantage_b.wav"
+        },
+        {
+          "id": "game_a",
+          "text": "Game, team A",
+          "wav": "voz/heart/game_a.wav"
+        },
+        {
+          "id": "game_b",
+          "text": "Game, team B",
+          "wav": "voz/heart/game_b.wav"
+        },
+        {
+          "id": "set_a",
+          "text": "Set to team A",
+          "wav": "voz/heart/set_a.wav"
+        },
+        {
+          "id": "set_b",
+          "text": "Set to team B",
+          "wav": "voz/heart/set_b.wav"
+        },
+        {
+          "id": "winner_a",
+          "text": "Match complete. Winner: team A",
+          "wav": "voz/heart/winner_a.wav"
+        },
+        {
+          "id": "winner_b",
+          "text": "Match complete. Winner: team B",
+          "wav": "voz/heart/winner_b.wav"
+        },
+        {
+          "id": "tie_break",
+          "text": "Tie-break",
+          "wav": "voz/heart/tie_break.wav"
+        },
+        {
+          "id": "super_tie_break",
+          "text": "Super tie-break",
+          "wav": "voz/heart/super_tie_break.wav"
+        },
+        {
+          "id": "number_0",
+          "text": "zero",
+          "wav": "voz/heart/number_0.wav"
+        },
+        {
+          "id": "number_1",
+          "text": "one",
+          "wav": "voz/heart/number_1.wav"
+        },
+        {
+          "id": "number_2",
+          "text": "two",
+          "wav": "voz/heart/number_2.wav"
+        },
+        {
+          "id": "number_3",
+          "text": "three",
+          "wav": "voz/heart/number_3.wav"
+        },
+        {
+          "id": "number_4",
+          "text": "four",
+          "wav": "voz/heart/number_4.wav"
+        },
+        {
+          "id": "number_5",
+          "text": "five",
+          "wav": "voz/heart/number_5.wav"
+        },
+        {
+          "id": "number_6",
+          "text": "six",
+          "wav": "voz/heart/number_6.wav"
+        },
+        {
+          "id": "number_7",
+          "text": "seven",
+          "wav": "voz/heart/number_7.wav"
+        },
+        {
+          "id": "number_8",
+          "text": "eight",
+          "wav": "voz/heart/number_8.wav"
+        },
+        {
+          "id": "number_9",
+          "text": "nine",
+          "wav": "voz/heart/number_9.wav"
+        },
+        {
+          "id": "number_10",
+          "text": "ten",
+          "wav": "voz/heart/number_10.wav"
+        },
+        {
+          "id": "number_11",
+          "text": "eleven",
+          "wav": "voz/heart/number_11.wav"
+        },
+        {
+          "id": "number_12",
+          "text": "twelve",
+          "wav": "voz/heart/number_12.wav"
+        },
+        {
+          "id": "number_13",
+          "text": "thirteen",
+          "wav": "voz/heart/number_13.wav"
+        },
+        {
+          "id": "number_14",
+          "text": "fourteen",
+          "wav": "voz/heart/number_14.wav"
+        },
+        {
+          "id": "number_15",
+          "text": "fifteen",
+          "wav": "voz/heart/number_15.wav"
+        },
+        {
+          "id": "number_16",
+          "text": "sixteen",
+          "wav": "voz/heart/number_16.wav"
+        },
+        {
+          "id": "number_17",
+          "text": "seventeen",
+          "wav": "voz/heart/number_17.wav"
+        },
+        {
+          "id": "number_18",
+          "text": "eighteen",
+          "wav": "voz/heart/number_18.wav"
+        },
+        {
+          "id": "number_19",
+          "text": "nineteen",
+          "wav": "voz/heart/number_19.wav"
+        },
+        {
+          "id": "number_20",
+          "text": "twenty",
+          "wav": "voz/heart/number_20.wav"
+        },
+        {
+          "id": "turn_15",
+          "text": "Fifteen minutes left on your booking",
+          "wav": "voz/heart/turn_15.wav"
+        },
+        {
+          "id": "turn_5",
+          "text": "Five minutes left on your booking",
+          "wav": "voz/heart/turn_5.wav"
+        },
+        {
+          "id": "turn_1",
+          "text": "One minute left",
+          "wav": "voz/heart/turn_1.wav"
+        },
+        {
+          "id": "turn_end",
+          "text": "Your time is up. Please leave the court within thirty seconds",
+          "wav": "voz/heart/turn_end.wav"
+        },
+        {
+          "id": "return_ball",
+          "text": "Please return the ball",
+          "wav": "voz/heart/return_ball.wav"
+        },
+        {
+          "id": "equal_40_long",
+          "text": "forty all",
+          "wav": "voz/heart/equal_40_long.wav"
+        }
+      ]
+    },
+    {
+      "alias": "guy",
+      "lang": "en",
+      "gender": "Masculina",
+      "phrases": [
+        {
+          "id": "score_0_0",
+          "text": "love, love",
+          "wav": "voz/guy/score_0_0.wav"
+        },
+        {
+          "id": "score_0_15",
+          "text": "love, fifteen",
+          "wav": "voz/guy/score_0_15.wav"
+        },
+        {
+          "id": "score_0_30",
+          "text": "love, thirty",
+          "wav": "voz/guy/score_0_30.wav"
+        },
+        {
+          "id": "score_0_40",
+          "text": "love, forty",
+          "wav": "voz/guy/score_0_40.wav"
+        },
+        {
+          "id": "score_15_0",
+          "text": "fifteen, love",
+          "wav": "voz/guy/score_15_0.wav"
+        },
+        {
+          "id": "score_15_15",
+          "text": "fifteen, fifteen",
+          "wav": "voz/guy/score_15_15.wav"
+        },
+        {
+          "id": "score_15_30",
+          "text": "fifteen, thirty",
+          "wav": "voz/guy/score_15_30.wav"
+        },
+        {
+          "id": "score_15_40",
+          "text": "fifteen, forty",
+          "wav": "voz/guy/score_15_40.wav"
+        },
+        {
+          "id": "score_30_0",
+          "text": "thirty, love",
+          "wav": "voz/guy/score_30_0.wav"
+        },
+        {
+          "id": "score_30_15",
+          "text": "thirty, fifteen",
+          "wav": "voz/guy/score_30_15.wav"
+        },
+        {
+          "id": "score_30_30",
+          "text": "thirty, thirty",
+          "wav": "voz/guy/score_30_30.wav"
+        },
+        {
+          "id": "score_30_40",
+          "text": "thirty, forty",
+          "wav": "voz/guy/score_30_40.wav"
+        },
+        {
+          "id": "score_40_0",
+          "text": "forty, love",
+          "wav": "voz/guy/score_40_0.wav"
+        },
+        {
+          "id": "score_40_15",
+          "text": "forty, fifteen",
+          "wav": "voz/guy/score_40_15.wav"
+        },
+        {
+          "id": "score_40_30",
+          "text": "forty, thirty",
+          "wav": "voz/guy/score_40_30.wav"
+        },
+        {
+          "id": "score_40_40",
+          "text": "forty, forty",
+          "wav": "voz/guy/score_40_40.wav"
+        },
+        {
+          "id": "equal_15",
+          "text": "fifteen all",
+          "wav": "voz/guy/equal_15.wav"
+        },
+        {
+          "id": "deuce",
+          "text": "Deuce",
+          "wav": "voz/guy/deuce.wav"
+        },
+        {
+          "id": "advantage_a",
+          "text": "Advantage, team A",
+          "wav": "voz/guy/advantage_a.wav"
+        },
+        {
+          "id": "advantage_b",
+          "text": "Advantage, team B",
+          "wav": "voz/guy/advantage_b.wav"
+        },
+        {
+          "id": "game_a",
+          "text": "Game, team A",
+          "wav": "voz/guy/game_a.wav"
+        },
+        {
+          "id": "game_b",
+          "text": "Game, team B",
+          "wav": "voz/guy/game_b.wav"
+        },
+        {
+          "id": "set_a",
+          "text": "Set to team A",
+          "wav": "voz/guy/set_a.wav"
+        },
+        {
+          "id": "set_b",
+          "text": "Set to team B",
+          "wav": "voz/guy/set_b.wav"
+        },
+        {
+          "id": "winner_a",
+          "text": "Match complete. Winner: team A",
+          "wav": "voz/guy/winner_a.wav"
+        },
+        {
+          "id": "winner_b",
+          "text": "Match complete. Winner: team B",
+          "wav": "voz/guy/winner_b.wav"
+        },
+        {
+          "id": "tie_break",
+          "text": "Tie-break",
+          "wav": "voz/guy/tie_break.wav"
+        },
+        {
+          "id": "super_tie_break",
+          "text": "Super tie-break",
+          "wav": "voz/guy/super_tie_break.wav"
+        },
+        {
+          "id": "number_0",
+          "text": "zero",
+          "wav": "voz/guy/number_0.wav"
+        },
+        {
+          "id": "number_1",
+          "text": "one",
+          "wav": "voz/guy/number_1.wav"
+        },
+        {
+          "id": "number_2",
+          "text": "two",
+          "wav": "voz/guy/number_2.wav"
+        },
+        {
+          "id": "number_3",
+          "text": "three",
+          "wav": "voz/guy/number_3.wav"
+        },
+        {
+          "id": "number_4",
+          "text": "four",
+          "wav": "voz/guy/number_4.wav"
+        },
+        {
+          "id": "number_5",
+          "text": "five",
+          "wav": "voz/guy/number_5.wav"
+        },
+        {
+          "id": "number_6",
+          "text": "six",
+          "wav": "voz/guy/number_6.wav"
+        },
+        {
+          "id": "number_7",
+          "text": "seven",
+          "wav": "voz/guy/number_7.wav"
+        },
+        {
+          "id": "number_8",
+          "text": "eight",
+          "wav": "voz/guy/number_8.wav"
+        },
+        {
+          "id": "number_9",
+          "text": "nine",
+          "wav": "voz/guy/number_9.wav"
+        },
+        {
+          "id": "number_10",
+          "text": "ten",
+          "wav": "voz/guy/number_10.wav"
+        },
+        {
+          "id": "number_11",
+          "text": "eleven",
+          "wav": "voz/guy/number_11.wav"
+        },
+        {
+          "id": "number_12",
+          "text": "twelve",
+          "wav": "voz/guy/number_12.wav"
+        },
+        {
+          "id": "number_13",
+          "text": "thirteen",
+          "wav": "voz/guy/number_13.wav"
+        },
+        {
+          "id": "number_14",
+          "text": "fourteen",
+          "wav": "voz/guy/number_14.wav"
+        },
+        {
+          "id": "number_15",
+          "text": "fifteen",
+          "wav": "voz/guy/number_15.wav"
+        },
+        {
+          "id": "number_16",
+          "text": "sixteen",
+          "wav": "voz/guy/number_16.wav"
+        },
+        {
+          "id": "number_17",
+          "text": "seventeen",
+          "wav": "voz/guy/number_17.wav"
+        },
+        {
+          "id": "number_18",
+          "text": "eighteen",
+          "wav": "voz/guy/number_18.wav"
+        },
+        {
+          "id": "number_19",
+          "text": "nineteen",
+          "wav": "voz/guy/number_19.wav"
+        },
+        {
+          "id": "number_20",
+          "text": "twenty",
+          "wav": "voz/guy/number_20.wav"
+        },
+        {
+          "id": "turn_15",
+          "text": "Fifteen minutes left on your booking",
+          "wav": "voz/guy/turn_15.wav"
+        },
+        {
+          "id": "turn_5",
+          "text": "Five minutes left on your booking",
+          "wav": "voz/guy/turn_5.wav"
+        },
+        {
+          "id": "turn_1",
+          "text": "One minute left",
+          "wav": "voz/guy/turn_1.wav"
+        },
+        {
+          "id": "turn_end",
+          "text": "Your time is up. Please leave the court within thirty seconds",
+          "wav": "voz/guy/turn_end.wav"
+        },
+        {
+          "id": "return_ball",
+          "text": "Please return the ball",
+          "wav": "voz/guy/return_ball.wav"
+        },
+        {
+          "id": "equal_40_long",
+          "text": "forty all",
+          "wav": "voz/guy/equal_40_long.wav"
+        }
+      ]
+    }
+  ],
+  "format": {
+    "container": "WAV",
+    "encoding": "PCM signed 16-bit little-endian",
+    "sample_rate_hz": 24000,
+    "channels": 1
+  },
+  "generation_status": "NOT_GENERATED_APPROVED_RESOURCE_UNAVAILABLE",
+  "synthesis_in_live_match": false
+}
