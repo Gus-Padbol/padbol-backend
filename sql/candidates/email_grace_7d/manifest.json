@@ -1,0 +1,99 @@
+{
+  "name": "email-grace-7d",
+  "kind": "candidate",
+  "status": "INACTIVE_CANDIDATE",
+  "activation_not_performed": true,
+  "summary": "Immediate provisional login for NEW registrations with a 7-day email-verification grace, enforced natively by a Supabase Custom Access Token Postgres Hook backed by a protected email-proof ledger. Venue validation remains independent on the existing 7-day altaSedeProvisoria logic (untouched).",
+  "evidence": {
+    "root_env": "sql/candidates/email_grace_7d/ROOT_ENV_EVIDENCE.json",
+    "production_facts": {
+      "phone_provider_enabled": false,
+      "email_provider_enabled": true,
+      "email_autoconfirm": true,
+      "production_auth_hooks_current": "NONE_READONLY_DASHBOARD_VERIFIED"
+    }
+  },
+  "hook": {
+    "type": "custom_access_token",
+    "function": "public.email_grace_7d_access_token_hook(jsonb)",
+    "uri": "pg-functions://postgres/public/email_grace_7d_access_token_hook",
+    "enabled": false,
+    "invoker": "supabase_auth_admin",
+    "volatility_context": "SECURITY INVOKER, search_path = pg_catalog"
+  },
+  "cutoff": {
+    "placeholder": null,
+    "semantics": "auth.users.created_at >= cutoff_at is in scope; earlier users are legacy and their claims are unchanged",
+    "current_value": null,
+    "rendered_by": "Server clock on first activation only; reruns preserve cutoff"
+  },
+  "trusted_inputs": [
+    "auth.users.created_at",
+    "auth.users.email",
+    "auth.users.phone",
+    "auth.users.phone_confirmed_at",
+    "auth.users.is_anonymous",
+    "auth.identities.provider",
+    "auth.identities.identity_data.email",
+    "auth.identities.identity_data.email_verified",
+    "auth.identities.id",
+    "auth.identities.last_sign_in_at"
+  ],
+  "untrusted_inputs": [
+    "claims.user_metadata",
+    "claims.role (client role)",
+    "client clock",
+    "auth.users.email_confirmed_at (mailer_autoconfirm = TRUE)"
+  ],
+  "claim_contract": {
+    "name": "padbol_email_grace",
+    "version": 1,
+    "shape": {
+      "version": "number",
+      "started_at": "ISO",
+      "expires_at": "ISO",
+      "email_verified": "boolean",
+      "email_verified_at": "ISO|null",
+      "phase": "provisional|verified"
+    }
+  },
+  "objects_created": [
+    "schema email_grace_7d",
+    "table email_grace_7d.email_proof",
+    "function email_grace_7d.email_proof_no_deadline_change() (trigger guard)",
+    "trigger email_proof_no_deadline_change",
+    "table email_grace_7d.rollout",
+    "policies email_proof_hook_access, rollout_hook_access (RLS)",
+    "function public.email_grace_7d_access_token_hook(jsonb)"
+  ],
+  "grants_applied_new_objects_only": [
+    "grant usage on schema email_grace_7d to supabase_auth_admin",
+    "grant select, insert, update on email_grace_7d.email_proof to supabase_auth_admin",
+    "grant select on email_grace_7d.rollout to supabase_auth_admin",
+    "grant execute on function public.email_grace_7d_access_token_hook(jsonb) to supabase_auth_admin",
+    "revoke execute on function public.email_grace_7d_access_token_hook(jsonb) from public, anon, authenticated"
+  ],
+  "grants_for_root_approval_not_applied": [
+    "Check existing public schema USAGE for supabase_auth_admin; apply only if actually missing and authorized"
+  ],
+  "activation_steps": [
+    "Confirm no existing custom_access_token hook is active (already verified read-only as NONE_READONLY_DASHBOARD_VERIFIED).",
+    "Wire auth.hook.custom_access_token to pg-functions://postgres/public/email_grace_7d_access_token_hook.",
+    "Read-only check existing public schema usage; no redundant grant.",
+    "Run render.sql once; cutoff is persisted server time and never reset on retries.",
+    "Do NOT set otp_email_proof_enabled = true unless phone provider is disabled (verified true per ROOT_ENV_EVIDENCE.json)."
+  ],
+  "rollback_steps": [
+    "Detach the hook first (dashboard / config).",
+    "Run down.sql (removes function/policies/trigger/grants, preserves email_proof history)."
+  ],
+  "never": [
+    "write auth.users from the hook",
+    "trust user_metadata / client clock / client role / email_confirmed_at",
+    "extend token TTL",
+    "delete the account or grant venue approval",
+    "backfill or broad user changes",
+    "replace an existing active hook blindly"
+  ],
+  "root_review": "Corrected real service-role invocation, concurrent issuance serialization, exact 168-hour deadline, fractional expiry floor, normalized email checks, read-only activation access."
+}

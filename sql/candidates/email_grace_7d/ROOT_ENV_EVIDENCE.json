@@ -1,0 +1,10 @@
+{
+  "at": "2026-12-26T22:54:03.112183+00:00",
+  "phone_provider_enabled": false,
+  "email_provider_enabled": true,
+  "email_autoconfirm": true,
+  "read_only": true,
+  "production_auth_hooks_current": "NONE_READONLY_DASHBOARD_VERIFIED",
+  "activation_not_performed": true,
+  "source": "ROOT read-only public Auth settings and existing signed-in dashboard, no credentials or user data"
+}
