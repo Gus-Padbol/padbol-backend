@@ -1,3 +1,4 @@
+import { mountSuperadminResumenRoutes } from './superadminResumen.js';
 import multer from 'multer';
 import { mountHubImageEditorRoutes } from './hubImageEditor.js';
 import { requireAdminUser, requireContentEditorUser, requireSuperAdminUser } from '../lib/authAccess.js';
@@ -121,6 +122,7 @@ export function mountAdminQaPanelRoutes(app, {
   legacySuperAdminEmails = [],
 }) {
   const authDeps = { getAuthenticatedUser, fetchUserRoleRowForAuthUser, legacySuperAdminEmails };
+  mountSuperadminResumenRoutes(app, { supabaseAdmin, ...authDeps });
   mountHubImageEditorRoutes(app, {supabaseAdmin, ...authDeps});
 
   app.get('/api/admin/analytics-globales', async (req, res) => {
