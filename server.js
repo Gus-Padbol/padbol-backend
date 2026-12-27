@@ -2044,18 +2044,16 @@ registerNationsActivationRoutes(app, { pool: pgPool, authUserFromBearer, selecto
 mountTournamentPlanningRoutes(app, {db:supabaseAdmin, requireTorneoAdmin:requireTorneoAdminByTorneoId});
 mountNationalTeamRoutes(app, { db: supabaseAdmin, getAuthenticatedUser, getRole: user => resolveAuthRoleForUser(user, LEGACY_TORNEO_ADMIN_DEPS) });
 mountTorneosFinalizadosRoutes(app, { pgPool });
-const releaseServices = mountReleaseRoutes(app, { supabaseAdmin, getAuthenticatedUser, pgPool,
-  serviceRoleConfigured: Boolean(SUPABASE_SERVICE_ROLE_KEY), runtime, cron, whatsappQaSandboxServiceFactory, crmFunnel, qaRelay, crmService });
-
-// Notificaciones web push del CRM: solo se montan si hay claves VAPID y pool SQL.
+// Reuse the existing production transport for authenticated web subscriptions and admin delivery.
 const vapidPublic = String(process.env.VAPID_PUBLIC_KEY || '').trim();
 const vapidPrivate = String(process.env.VAPID_PRIVATE_KEY || '').trim();
-// Se monta siempre: sin claves la configuracion responde "enabled: false" y el
-// navegador muestra la instruccion, en lugar de dar 404.
 const webPushService = (vapidPublic && vapidPrivate && pgPool)
   ? createWebPushService({ pool: pgPool, send: createVapidSender({ publicKey: vapidPublic, privateKey: vapidPrivate,
       subject: process.env.VAPID_SUBJECT || 'mailto:soporte@padbol.com' }) })
   : null;
+const releaseServices = mountReleaseRoutes(app, { supabaseAdmin, getAuthenticatedUser, pgPool,
+  serviceRoleConfigured: Boolean(SUPABASE_SERVICE_ROLE_KEY), runtime, cron, whatsappQaSandboxServiceFactory, crmFunnel, qaRelay, crmService, webPushService });
+
 mountWebPushRoutes(app, { authUserFromBearer, webPush: webPushService, publicKey: vapidPublic || null });
 leadNotifications = createLeadNotificationService({ db: supabaseAdmin, webPush: webPushService });
 // Agenda programada: montaje con compuerta NUEVA, apagada por defecto. No arranca nada sin flag.
