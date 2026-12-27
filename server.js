@@ -2196,18 +2196,21 @@ mountTournamentPlanningRoutes(app, {db:supabaseAdmin, requireTorneoAdmin:require
 mountTournamentEditRevision(app,{db:supabaseAdmin,authorize:requireTorneoAdminByTorneoId,canAccess:(auth,sedeId)=>resolveTorneoAdminAccess(auth,sedeId).allowed});
 mountNationalTeamRoutes(app, { db: supabaseAdmin, getAuthenticatedUser, getRole: user => resolveAuthRoleForUser(user, LEGACY_TORNEO_ADMIN_DEPS) });
 mountTorneosFinalizadosRoutes(app, { pgPool });
-const releaseServices = mountReleaseRoutes(app, { supabaseAdmin, getAuthenticatedUser, pgPool,
-  serviceRoleConfigured: Boolean(SUPABASE_SERVICE_ROLE_KEY), runtime, cron, whatsappQaSandboxServiceFactory, crmFunnel, qaRelay, crmService, whatsappMenuAtomicStore, whatsappContextRelay });
-
-// Notificaciones web push del CRM: solo se montan si hay claves VAPID y pool SQL.
+// Notificaciones web push del CRM: solo se crean si hay claves VAPID y pool SQL.
+// Se instancian una única vez, antes del cableado de rutas de release, para que
+// el dispatch del panel admin pueda incluir dispositivos web sin crear un segundo
+// transporte. QA sin transporte sigue devolviendo null y no crea VAPID.
 const vapidPublic = String(process.env.VAPID_PUBLIC_KEY || '').trim();
 const vapidPrivate = String(process.env.VAPID_PRIVATE_KEY || '').trim();
-// Se monta siempre: sin claves la configuracion responde "enabled: false" y el
-// navegador muestra la instruccion, en lugar de dar 404.
 const webPushService = crmWebPushServiceForRuntime({
   runtime, vapidPublic, vapidPrivate, pgPool,
   subject: process.env.VAPID_SUBJECT || 'mailto:soporte@padbol.com',
 });
+const releaseServices = mountReleaseRoutes(app, { supabaseAdmin, getAuthenticatedUser, pgPool,
+  serviceRoleConfigured: Boolean(SUPABASE_SERVICE_ROLE_KEY), runtime, cron, whatsappQaSandboxServiceFactory, crmFunnel, qaRelay, crmService, whatsappMenuAtomicStore, whatsappContextRelay, webPushService });
+
+// Se monta siempre: sin claves la configuracion responde "enabled: false" y el
+// navegador muestra la instruccion, en lugar de dar 404.
 mountWebPushRoutes(app, { authUserFromBearer, webPush: webPushService, publicKey: vapidPublic || null });
 leadNotifications = createLeadNotificationService({ db: supabaseAdmin, webPush: webPushService, runtime });
 // Agenda programada: montaje con compuerta NUEVA, apagada por defecto. No arranca nada sin flag.
